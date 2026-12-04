@@ -12,6 +12,7 @@ import { emailAuthApi } from '../services/api';
 import { LanguageSwitcher } from './ui/LanguageSwitcher';
 import { FanContentNotice } from './ui/FanContentNotice';
 import { ArtistCredit } from './ui/ArtistCredit';
+import { ServiceNotice } from './ServiceNotice';
 import { useT, tServer } from '../i18n';
 
 interface AuthViewProps {
@@ -276,6 +277,8 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthSuccess, initialMode =
               {t('Magic: The Gathering, Pokémon TCG i Disney Lorcana w jednym miejscu. Śledź wartość kolekcji w złotówkach, skanuj karty Magic i Lorcany telefonem, buduj talie i sprzedawaj graczom z okolicy.')}
             </p>
           </div>
+
+          <ServiceNotice className="max-w-xl" />
 
           {/* Formularz */}
           <div ref={formCardRef} className="max-w-md rounded-xl bg-stone-900 border border-stone-800 p-6 sm:p-7 scroll-mt-6">

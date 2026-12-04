@@ -40,6 +40,7 @@ import { useBackToClose, useHistoryTabs } from './hooks/useBackButton';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { takeResumeTab } from './utils/appVersion';
 import { UpdateBanner } from './components/UpdateBanner';
+import { ServiceNotice } from './components/ServiceNotice';
 import { useToast } from './hooks/useToast';
 import { useSettings } from './hooks/useSettings';
 import { useCollectionStats } from './hooks/useCollectionStats';
@@ -910,6 +911,7 @@ export default function App() {
 
       {/* Main View Container */}
       <main className="max-w-[1760px] w-full mx-auto px-3 sm:px-6 lg:px-8 xl:px-10 pt-4 md:pt-6">
+        <ServiceNotice className="mb-4 md:mb-6" />
         {isLoading ? (
           <div className="flex flex-col items-center justify-center py-20 space-y-4">
             <div className="w-12 h-12 rounded-full border-4 border-amber-500/20 border-t-amber-500 animate-spin" />

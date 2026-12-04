@@ -56,6 +56,9 @@ export const CHANGELOG_AREAS_EN: Record<string, string> = {
 };
 
 export const CHANGELOG_DRAFTS: ChangelogDraft[] = [
+  // ---------- 4 grudnia 2026 ----------
+  { id: '2026-12-04-komunikat-awaria-serwera', day: '2026-12-04', type: 'new', area: 'Aplikacja', text: 'Na stronie logowania i na górze aplikacji pojawił się komunikat o awarii serwera i nowych kopiach zapasowych, który możesz zamknąć przyciskiem „Zamknij”.', textEn: 'A notice about the server failure and the new backups now appears on the login page and at the top of the app, and you can dismiss it with the “Close” button.' },
+
   // ---------- 10 października 2026 ----------
   { id: '2026-10-10-polubienia-talii', day: '2026-10-10', type: 'new', area: 'Talie', text: 'Talie w zakładce „Talie społeczności” możesz teraz polubić serduszkiem (raz na talię, nie własną), a najczęściej polubione są wyświetlane na początku.', textEn: 'You can now like decks in the “Community decks” tab with a heart (once per deck, not your own), and the most liked ones are shown first.' },
   { id: '2026-10-10-talie-spolecznosci', day: '2026-10-10', type: 'new', area: 'Talie', text: 'Nowa zakładka „Talie społeczności” pokazuje talie, które inni gracze udostępnili publicznym linkiem, z wyszukiwaniem po nazwie, dowódcy lub autorze i podziałem na formaty.', textEn: 'The new “Community decks” tab shows decks other players have shared with a public link, with search by name, commander or author and a split by format.' },

@@ -164,4 +164,10 @@ export const en_app: Record<string, string> = {
   "Odczyt numeru karty...": "Reading the card number...",
   "Skaner Lorcany jeszcze przygotowuje bazę obrazów kart. Spróbuj za kilka minut.": "The Lorcana scanner is still preparing its card image database. Try again in a few minutes.",
   "Brak obrazu karty.": "No card image.",
+  "Ważna informacja dla użytkowników": "Important notice for our users",
+  "Z przykrością informujemy, że w wyniku poważnej awarii serwera, na którym działał Mana Screw, utraciliśmy dane zapisane w serwisie. Mimo wielu prób nie udało się ich odzyskać. Oznacza to, że konta, kolekcje, talie i inne zapisane informacje trzeba niestety utworzyć od nowa.": "We regret to inform you that a serious failure of the server hosting Mana Screw resulted in the loss of data stored on the site. Despite numerous attempts, we were unable to recover it. This means accounts, collections, decks and other saved information will unfortunately need to be created again.",
+  "Bardzo przepraszamy za tę sytuację i wszelkie utrudnienia, jakie spowodowała. Wiemy, ile czasu i pracy wielu z Was włożyło w budowanie swoich kolekcji.": "We sincerely apologise for this situation and for any inconvenience it has caused. We know how much time and effort many of you put into building your collections.",
+  "Serwis działa już na nowym serwerze, a baza danych jest regularnie i automatycznie kopiowana. Dzięki temu w razie podobnej awarii w przyszłości dane będzie można przywrócić.": "The site now runs on a new server, and the database is backed up automatically on a regular basis. This means that if a similar failure happens in the future, your data can be restored.",
+  "Dziękujemy za wyrozumiałość i za to, że jesteście z nami.": "Thank you for your understanding and for staying with us.",
+  "Zespół Mana Screw": "The Mana Screw Team",
 };
