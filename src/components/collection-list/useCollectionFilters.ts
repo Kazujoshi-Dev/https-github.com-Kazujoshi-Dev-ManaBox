@@ -1,7 +1,7 @@
 import { FOR_SALE_BINDER } from './constants';
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { CollectionItem, FilterOptions, AppSettings } from '../../types';
-import { getCardPrice } from '../../utils/formatters';
+import { getCardPrice, OWNED_COPY } from '../../utils/formatters';
 import { itemValue } from '../../utils/collectionValue';
 import { DEFAULT_FILTERS } from './constants';
 import { MAIN_BINDER } from '../../i18n';
@@ -193,8 +193,8 @@ export function useCollectionFilters({ collection, settings }: UseCollectionFilt
       const cardA = a.card;
       const cardB = b.card;
       
-      const priceA = (a.quantity * getCardPrice(cardA, false, settings)) + (a.quantityFoil * getCardPrice(cardA, true, settings));
-      const priceB = (b.quantity * getCardPrice(cardB, false, settings)) + (b.quantityFoil * getCardPrice(cardB, true, settings));
+      const priceA = (a.quantity * getCardPrice(cardA, false, settings, OWNED_COPY)) + (a.quantityFoil * getCardPrice(cardA, true, settings, OWNED_COPY));
+      const priceB = (b.quantity * getCardPrice(cardB, false, settings, OWNED_COPY)) + (b.quantityFoil * getCardPrice(cardB, true, settings, OWNED_COPY));
 
       switch (filters.sortBy) {
         case 'price_desc':

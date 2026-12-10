@@ -58,6 +58,13 @@ export function formatCardToTxtLine(item: {
 }
 
 /**
+ * Oznaczenia foil w liniach list: `*F*`, `*FOIL*`, `[Foil]`, `(Foil)`, `#Foil`, etched z Moxfield
+ * (`*E*`, `*ETCHED*`, aplikacja zapisuje je jako foil) oraz osobno stojąca gwiazdka `★`.
+ * Gwiazdka przyklejona do numeru karty (np. `123★`) to część numeru kolekcjonerskiego, nie foil.
+ */
+const FOIL_TAG = /\*F\*|\*FOIL\*|\*E\*|\*ETCHED\*|\[Foil\]|\(Foil\)|\[Etched\]|\(Etched\)|#Foil|(?<!\S)★(?!\S)/i;
+
+/**
  * Parses a single text line into structured card parameters:
  * Handles:
  * - '1x Talisman of Impulse (tdc) 332'
@@ -73,13 +80,14 @@ export function parseTxtCardLine(line: string): ParsedCardLine | null {
   }
 
   // Detect foil and commander indicators
-  const isFoil = /\*F\*|\*FOIL\*|\[Foil\]|\(Foil\)|#Foil|★/i.test(trimmed);
+  const isFoil = FOIL_TAG.test(trimmed);
   const isCommander = /\*CMDR\*|\*COMMANDER\*|\[Commander\]|\(Commander\)/i.test(trimmed);
 
   // Clean tags before regex matching
   const cleanLine = trimmed
-    .replace(/\*F\*|\*FOIL\*|\[Foil\]|\(Foil\)|#Foil|★/gi, '')
+    .replace(new RegExp(FOIL_TAG.source, 'gi'), ' ')
     .replace(/\*CMDR\*|\*COMMANDER\*|\[Commander\]|\(Commander\)/gi, '')
+    .replace(/\s+/g, ' ')
     .trim();
 
   // Pattern with set and collector number:

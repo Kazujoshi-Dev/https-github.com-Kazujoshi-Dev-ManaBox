@@ -1,5 +1,5 @@
 import type { AppSettings, CollectionItem, ScryfallCard } from '../types';
-import { getCardPrice } from './formatters';
+import { getCardPrice, OWNED_COPY } from './formatters';
 
 /**
  * Zwykły ląd podstawowy MTG (nie full art). Ich ceny to głównie szum (grosze za sztukę,
@@ -16,7 +16,7 @@ export function isPlainBasicLand(card: Partial<ScryfallCard> | null | undefined)
 export function itemValue(item: CollectionItem, settings: AppSettings, prices = item.card?.prices): number {
   if (!item.card || isPlainBasicLand(item.card)) return 0;
   const card = prices === item.card.prices ? item.card : { ...item.card, prices: prices || {} };
-  return item.quantity * getCardPrice(card, false, settings) + item.quantityFoil * getCardPrice(card, true, settings);
+  return item.quantity * getCardPrice(card, false, settings, OWNED_COPY) + item.quantityFoil * getCardPrice(card, true, settings, OWNED_COPY);
 }
 
 /**
@@ -33,8 +33,8 @@ export function itemValueChange(item: CollectionItem, settings: AppSettings): { 
   let compared = false;
   for (const [qty, foil] of [[item.quantity || 0, false], [item.quantityFoil || 0, true]] as const) {
     if (qty <= 0) continue;
-    const p1 = getCardPrice(item.card, foil, settings);
-    const p0 = getCardPrice(prevCard, foil, settings);
+    const p1 = getCardPrice(item.card, foil, settings, OWNED_COPY);
+    const p0 = getCardPrice(prevCard, foil, settings, OWNED_COPY);
     if (p1 <= 0 || p0 <= 0) continue;
     now += qty * p1;
     before += qty * p0;
@@ -85,7 +85,7 @@ export function purchaseSummary(collection: CollectionItem[], settings: AppSetti
     cards += qty;
     for (const [n, foil] of [[item.quantity || 0, false], [item.quantityFoil || 0, true]] as const) {
       if (n <= 0) continue;
-      const p = getCardPrice(item.card, foil, settings);
+      const p = getCardPrice(item.card, foil, settings, OWNED_COPY);
       if (p > 0) value += n * p;
       else cardsWithoutPrice += n;
     }

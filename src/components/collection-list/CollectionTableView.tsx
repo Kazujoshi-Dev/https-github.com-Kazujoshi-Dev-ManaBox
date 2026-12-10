@@ -2,7 +2,7 @@ import React from 'react';
 import { Minus, Plus, Sparkles, CircleDollarSign } from 'lucide-react';
 import { CardItem } from '../CardItem';
 import { CollectionTableViewProps } from './types';
-import { formatCurrency, getCardImageUri, getCardPrice, handleCardImageError } from '../../utils/formatters';
+import { formatCurrency, getCardImageUri, getCardPrice, OWNED_COPY, handleCardImageError } from '../../utils/formatters';
 import { useT } from '../../i18n';
 
 export const CollectionTableView: React.FC<CollectionTableViewProps> = ({
@@ -23,8 +23,8 @@ export const CollectionTableView: React.FC<CollectionTableViewProps> = ({
         {items.map((item) => {
           const card = item.card;
           const img = getCardImageUri(card, 'small');
-          const unit = getCardPrice(card, false, settings);
-          const unitFoil = getCardPrice(card, true, settings);
+          const unit = getCardPrice(card, false, settings, OWNED_COPY);
+          const unitFoil = getCardPrice(card, true, settings, OWNED_COPY);
           const total = unit * (item.quantity || 0) + unitFoil * (item.quantityFoil || 0);
           const qty = (item.quantity || 0) + (item.quantityFoil || 0);
           return (
@@ -52,8 +52,8 @@ export const CollectionTableView: React.FC<CollectionTableViewProps> = ({
                     {qty > 1 && (
                       <span className="text-[11px] text-stone-400 tabular-nums">
                         ({[
-                          (item.quantity || 0) > 0 ? formatCurrency(unit, settings.currency) : null,
-                          (item.quantityFoil || 0) > 0 ? `${formatCurrency(unitFoil, settings.currency)} foil` : null,
+                          (item.quantity || 0) > 0 ? (unit > 0 ? formatCurrency(unit, settings.currency) : t('brak ceny')) : null,
+                          (item.quantityFoil || 0) > 0 ? `${unitFoil > 0 ? formatCurrency(unitFoil, settings.currency) : t('brak ceny')} foil` : null,
                         ].filter(Boolean).join(' · ')} {t('/ szt.')})
                       </span>
                     )}

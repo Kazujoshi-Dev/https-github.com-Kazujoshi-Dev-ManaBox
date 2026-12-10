@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import type { FormEvent, MouseEvent } from 'react';
 import { CollectionItem, Catalog, AppSettings } from '../../types';
-import { getCardPrice } from '../../utils/formatters';
+import { getCardPrice, OWNED_COPY } from '../../utils/formatters';
 import { CatalogStatItem } from './types';
 import { t, MAIN_BINDER } from '../../i18n';
 import { isPlainBasicLand } from '../../utils/collectionValue';
@@ -57,8 +57,8 @@ export function useCatalogManager({
       const existing = stats.get(b) || { count: 0, totalCards: 0, totalValue: 0 };
 
       const qty = item.quantity + item.quantityFoil;
-      const normPrice = getCardPrice(card, false, settings);
-      const foilPrice = getCardPrice(card, true, settings);
+      const normPrice = getCardPrice(card, false, settings, OWNED_COPY);
+      const foilPrice = getCardPrice(card, true, settings, OWNED_COPY);
       // zwykłe lądy podstawowe nie wliczają się do wartości (jak w łącznej wartości kolekcji)
       const val = isPlainBasicLand(card) ? 0 : (item.quantity * normPrice) + (item.quantityFoil * foilPrice);
 

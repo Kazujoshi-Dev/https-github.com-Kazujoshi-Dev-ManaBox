@@ -1,7 +1,7 @@
 import { PageHeader } from './ui/PageHeader';
 import React, { useMemo, useState } from 'react';
 import { CollectionItem, AppSettings } from '../types';
-import { formatCurrency, getCardImageUri, getCardPrice, getRarityLabel, handleCardImageError } from '../utils/formatters';
+import { formatCurrency, getCardImageUri, getCardPrice, OWNED_COPY, getRarityLabel, handleCardImageError } from '../utils/formatters';
 import { computeValueChange, itemValueChange } from '../hooks/useCollectionStats';
 import { isPlainBasicLand, purchaseSummary } from '../utils/collectionValue';
 import { CollectionHistoryPanel } from './CollectionHistoryModal';
@@ -104,8 +104,8 @@ export const Analytics: React.FC<AnalyticsProps> = ({ collection, settings, onVi
       const qty = item.quantity + item.quantityFoil;
       totalCards += qty;
 
-      const priceNorm = getCardPrice(card, false, settings);
-      const priceFoil = getCardPrice(card, true, settings);
+      const priceNorm = getCardPrice(card, false, settings, OWNED_COPY);
+      const priceFoil = getCardPrice(card, true, settings, OWNED_COPY);
 
       // Zwykłe lądy podstawowe nie wliczają się do wartości (liczą się tylko full art)
       if (!isPlainBasicLand(card)) totalValue += (item.quantity * priceNorm) + (item.quantityFoil * priceFoil);
@@ -168,8 +168,8 @@ export const Analytics: React.FC<AnalyticsProps> = ({ collection, settings, onVi
       .filter(item => item.card)
       .flatMap(item => {
         const rows: { item: CollectionItem; isFoil: boolean; qty: number; unitPrice: number }[] = [];
-        if (item.quantity > 0) rows.push({ item, isFoil: false, qty: item.quantity, unitPrice: getCardPrice(item.card, false, settings) });
-        if (item.quantityFoil > 0) rows.push({ item, isFoil: true, qty: item.quantityFoil, unitPrice: getCardPrice(item.card, true, settings) });
+        if (item.quantity > 0) rows.push({ item, isFoil: false, qty: item.quantity, unitPrice: getCardPrice(item.card, false, settings, OWNED_COPY) });
+        if (item.quantityFoil > 0) rows.push({ item, isFoil: true, qty: item.quantityFoil, unitPrice: getCardPrice(item.card, true, settings, OWNED_COPY) });
         return rows;
       })
       .filter(row => row.unitPrice > 0)

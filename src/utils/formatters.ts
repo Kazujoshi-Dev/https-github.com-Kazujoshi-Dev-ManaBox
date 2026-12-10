@@ -80,12 +80,33 @@ export function formatCurrency(
   }).format(num);
 }
 
+/** Opcja `getCardPrice` do wyceny posiadanych sztuk: bez podstawiania ceny drugiej wersji. */
+export const OWNED_COPY = { exactFinish: true } as const;
+
+/** Ceny tylko jednej wersji karty MTG: zwykłej albo foil (foil obejmuje też etched). */
+function pricesOfFinish(prices: ScryfallCard['prices'], foil: boolean): ScryfallCard['prices'] {
+  return foil
+    ? { ...prices, eur: null, usd: null }
+    : { ...prices, eur_foil: null, usd_foil: null, usd_etched: null };
+}
+
+/**
+ * Cena karty w walucie ustawień. Domyślnie, gdy brak ceny wybranej wersji, bierze cenę drugiej
+ * (zwykła ↔ foil), co wystarcza do orientacyjnej ceny karty w wyszukiwarce czy talii.
+ * `exactFinish: true` (wycena posiadanych sztuk MTG) nigdy nie podstawia ceny drugiej wersji:
+ * zwykła karta bez ceny zwykłej ma cenę 0 (brak ceny), a nie cenę foil.
+ */
 export function getCardPrice(
-  card: ScryfallCard, 
-  preferFoil: boolean = false, 
-  settingsOrCurrency: AppSettings | CurrencyCode = DEFAULT_SETTINGS
+  card: ScryfallCard,
+  preferFoil: boolean = false,
+  settingsOrCurrency: AppSettings | CurrencyCode = DEFAULT_SETTINGS,
+  options?: { exactFinish?: boolean }
 ): number {
   if (!card || !card.prices) return 0;
+  // Pokémon i Lorcana mają własne znaczenie „foil” (np. reverse holo), więc dotyczy to tylko MTG
+  if (options?.exactFinish && (!card.game || card.game === 'mtg')) {
+    card = { ...card, prices: pricesOfFinish(card.prices, preferFoil) };
+  }
 
   let settings: AppSettings;
   if (typeof settingsOrCurrency === 'string') {

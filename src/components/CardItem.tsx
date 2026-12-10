@@ -4,7 +4,7 @@ import { isDigitalOnly } from '../utils/mtgFormats';
 import { 
   formatCurrency, 
   getCardImageUri, 
-  getCardPrice, 
+  getCardPrice, OWNED_COPY, 
   getRarityColor, 
   getRarityLabel,
   handleCardImageError,
@@ -52,8 +52,8 @@ export const CardItem: React.FC<CardItemProps> = ({
   ) : null;
   const { card, quantity, quantityFoil, condition, language, binder } = item;
   const imageUri = getCardImageUri(card, 'normal');
-  const priceNormal = getCardPrice(card, false, settings);
-  const priceFoil = getCardPrice(card, true, settings);
+  const priceNormal = getCardPrice(card, false, settings, OWNED_COPY);
+  const priceFoil = getCardPrice(card, true, settings, OWNED_COPY);
 
   // Total value for this entry using active settings
   const itemTotalValue = (quantity * priceNormal) + (quantityFoil * priceFoil);
@@ -138,8 +138,17 @@ export const CardItem: React.FC<CardItemProps> = ({
 
         <td className="py-2.5 px-3 tabular-nums font-medium text-stone-200">
           <div className="flex flex-col">
-            <span>{formatCurrency(priceNormal, settings.currency)}</span>
-            {priceFoil > 0 && (
+            {quantity > 0 && priceNormal === 0 ? (
+              <span className="text-stone-500 font-normal">{t('brak ceny')}</span>
+            ) : (
+              <span>{formatCurrency(priceNormal, settings.currency)}</span>
+            )}
+            {quantityFoil > 0 && priceFoil === 0 ? (
+              <span className="text-[11px] text-stone-500 font-normal flex items-center gap-0.5">
+                <Sparkles className="w-2.5 h-2.5" />
+                {t('brak ceny')}
+              </span>
+            ) : priceFoil > 0 && (
               <span className="text-[11px] text-amber-400 flex items-center gap-0.5">
                 <Sparkles className="w-2.5 h-2.5" />
                 {formatCurrency(priceFoil, settings.currency)}
@@ -293,12 +302,12 @@ export const CardItem: React.FC<CardItemProps> = ({
             {totalQuantity > 1 && (
               <div className="mt-0.5 pt-0.5 border-t border-stone-800 text-[11px] tabular-nums text-stone-400 leading-tight">
                 {quantity > 0 && (
-                  <p>{formatCurrency(priceNormal, settings.currency)} {t('/ szt.')}</p>
+                  <p>{priceNormal > 0 ? `${formatCurrency(priceNormal, settings.currency)} ${t('/ szt.')}` : t('brak ceny')}</p>
                 )}
                 {quantityFoil > 0 && (
                   <p className="flex items-center gap-0.5 text-amber-300/90">
                     <Sparkles className="w-2.5 h-2.5 shrink-0" />
-                    {formatCurrency(priceFoil, settings.currency)} {t('/ szt.')}
+                    {priceFoil > 0 ? `${formatCurrency(priceFoil, settings.currency)} ${t('/ szt.')}` : t('brak ceny')}
                   </p>
                 )}
               </div>
