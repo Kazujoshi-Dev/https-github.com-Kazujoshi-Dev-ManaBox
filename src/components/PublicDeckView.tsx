@@ -202,7 +202,7 @@ export const PublicDeckView: React.FC<PublicDeckViewProps> = ({ deck, owner, set
             </button>
             <div className="rounded-2xl overflow-hidden border border-stone-700 shadow-2xl aspect-[488/680] bg-stone-900">
               <img
-                src={getCardImageUri(preview, 'large') || getCardImageUri(preview, 'normal')}
+                src={getCardImageUri(preview, 'normal')}
                 alt={preview.name}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-contain"

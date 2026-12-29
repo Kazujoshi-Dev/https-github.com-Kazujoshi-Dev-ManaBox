@@ -279,7 +279,8 @@ export const CARD_IMAGE_PLACEHOLDER =
 /** Grafika z innego źródła niż Scryfall (Lorcast, TCGdex): nie przechodzi przez nasze proxy Scryfall. */
 const isScryfallImage = (uri: string) => /^https:\/\/([a-z0-9-]+\.)*scryfall\.(io|com)\//i.test(uri);
 
-export function getCardImageUri(card: ScryfallCard, size: 'small' | 'normal' | 'large' | 'art_crop' = 'normal'): string {
+/** Adres grafiki karty. Celowo bez rozmiaru „large”: interfejs nie wczytuje grafik w pełnym rozmiarze. */
+export function getCardImageUri(card: ScryfallCard, size: 'small' | 'normal' | 'art_crop' = 'normal'): string {
   if (!card) return 'https://svgs.scryfall.io/card-back.svg';
 
   if (card.image_uris) {

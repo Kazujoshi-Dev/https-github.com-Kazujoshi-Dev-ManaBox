@@ -491,8 +491,8 @@ const SpoilerCardModal: React.FC<{
   const faces = card.card_faces && card.card_faces.length > 1 ? card.card_faces : null;
   const hasFaceImages = Boolean(faces && faces.every((f) => f.image_uris));
   const img = hasFaceImages
-    ? faces![faceIdx].image_uris!.large || faces![faceIdx].image_uris!.normal || ''
-    : getCardImageUri(card, 'large');
+    ? faces![faceIdx].image_uris!.normal || ''
+    : getCardImageUri(card, 'normal');
 
   // Tekst: dla kart dwustronnych każda strona osobno
   const sections = faces

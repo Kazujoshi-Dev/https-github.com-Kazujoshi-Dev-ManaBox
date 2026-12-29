@@ -990,6 +990,13 @@ function isAllowedScryfallImageUrl(raw: string): boolean {
 // 1. Scryfall Image Proxy (solves referrer / CORS / hotlink blocking)
 app.get('/api/scryfall/image-proxy', async (req, res) => {
   try {
+    // Tylko obrazki na stronie (<img>, fetch), nie otwieranie adresu wprost w karcie przeglądarki.
+    // Vary: karta nie może dostać obrazka zapamiętanego wcześniej przez stronę.
+    res.setHeader('Vary', 'Sec-Fetch-Dest');
+    const dest = req.get('sec-fetch-dest');
+    if (dest && dest !== 'image' && dest !== 'empty') {
+      return res.status(403).type('text/plain').send('Grafiki kart są dostępne tylko na stronie Mana Screw.');
+    }
     const imageUrl = typeof req.query.url === 'string' ? req.query.url : '';
     if (!isAllowedScryfallImageUrl(imageUrl)) {
       return res.status(400).send('Nieprawidłowy adres obrazu');

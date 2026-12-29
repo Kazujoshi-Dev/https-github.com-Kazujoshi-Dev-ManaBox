@@ -335,3 +335,12 @@ summary,
   }
   .binder-page-in { animation: binder-page-in 0.75s cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: left center; }
 }
+
+/* Grafiki kart: bez podglądu po przytrzymaniu palcem (iPhone) i bez przeciągania (reszta w cardImageGuard.ts) */
+img[src*="cards.scryfall.io"],
+img[src*="lorcast.io"],
+img[src*="assets.tcgdex.net"],
+img[src*="/api/scryfall/image-proxy"] {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}

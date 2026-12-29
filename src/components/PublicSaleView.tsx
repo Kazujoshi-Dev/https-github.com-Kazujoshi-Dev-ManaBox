@@ -484,7 +484,7 @@ export const PublicSaleView: React.FC<PublicSaleViewProps> = ({
             <div className="flex flex-col sm:flex-row gap-5 items-center sm:items-start">
               <div className="w-44 rounded-2xl overflow-hidden shadow-2xl border border-stone-700 shrink-0">
                 <img
-                  src={getCardImageUri(selectedPreviewCard.card, 'large') || getCardImageUri(selectedPreviewCard.card, 'normal')}
+                  src={getCardImageUri(selectedPreviewCard.card, 'normal')}
                   alt={selectedPreviewCard.card.name}
                   className="w-full h-auto object-contain"
                 />

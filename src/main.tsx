@@ -6,8 +6,10 @@ import './styles/mana-font.css';
 import './index.css';
 import { reloadAfterChunkError } from './utils/lazyWithReload';
 import { installApiLanguageHeader, prepareLanguage } from './i18n';
+import { installCardImageGuard } from './utils/cardImageGuard';
 
 installApiLanguageHeader();
+installCardImageGuard();
 
 // Po wdrożeniu nowej wersji stare pliki JS znikają z serwera; zamiast błędu przeładowujemy stronę.
 window.addEventListener('vite:preloadError', (event) => {

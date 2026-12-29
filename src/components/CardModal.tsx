@@ -121,8 +121,8 @@ export const CardModal: React.FC<CardModalProps> = ({
   const currentFace = hasMultipleFaces ? activeCard.card_faces?.[faceIndex] : null;
 
   const imageUri = currentFace?.image_uris
-    ? (currentFace.image_uris.large || currentFace.image_uris.normal || '')
-    : getCardImageUri(activeCard, 'large');
+    ? (currentFace.image_uris.normal || '')
+    : getCardImageUri(activeCard, 'normal');
 
   const oracleText = currentFace ? currentFace.oracle_text : activeCard.oracle_text;
   const manaCost = currentFace ? currentFace.mana_cost : activeCard.mana_cost;

@@ -307,7 +307,7 @@ export const PublicWishlistView: React.FC<PublicWishlistViewProps> = ({
             <div className="flex flex-col sm:flex-row gap-5 items-center sm:items-start">
               <div className="w-44 rounded-2xl overflow-hidden shadow-2xl border border-stone-700 shrink-0">
                 <img
-                  src={getCardImageUri(preview.card, 'large') || getCardImageUri(preview.card, 'normal')}
+                  src={getCardImageUri(preview.card, 'normal')}
                   alt={preview.card.name}
                   referrerPolicy="no-referrer"
                   className="w-full h-auto object-contain"
