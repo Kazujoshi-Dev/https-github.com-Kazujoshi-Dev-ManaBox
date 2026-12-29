@@ -1,4 +1,5 @@
 import { collectionTotals } from './src/utils/collectionValue';
+import { DEFAULT_SETTINGS } from './src/utils/formatters';
 import { registerChangelogRoutes, startChangelog } from './src/server/changelog';
 import { registerSeoRoutes, readTemplate as readSeoTemplate, clearSeoCache } from './src/server/seo';
 import express from 'express';
@@ -284,12 +285,6 @@ app.post('/api/csp-report', (req, res) => {
   }
   res.status(204).end();
 });
-
-// Ensure data directory exists
-const DATA_DIR = path.join(process.cwd(), 'data');
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
 
 // --- AUTHENTICATION ENDPOINTS ---
 
@@ -627,295 +622,6 @@ app.post('/api/auth/reset-password', emailTokenLimiter, async (req, res) => {
     sendServerError(res, err, '/api/auth/reset-password');
   }
 });
-
-const COLLECTION_FILE = path.join(DATA_DIR, 'collection.json');
-const WISHLIST_FILE = path.join(DATA_DIR, 'wishlist.json');
-const DECKS_FILE = path.join(DATA_DIR, 'decks.json');
-const CATALOGS_FILE = path.join(DATA_DIR, 'catalogs.json');
-
-const INITIAL_CATALOGS = [
-  {
-    id: "cat-main",
-    name: "Klaser Główny",
-    description: "Główny klaser całej kolekcji",
-    color: "amber",
-    createdAt: new Date().toISOString(),
-    isDefault: true
-  },
-  {
-    id: "cat-commander",
-    name: "Talia Commander",
-    description: "Karty i dodatki do talii Commander",
-    color: "purple",
-    createdAt: new Date().toISOString(),
-    isDefault: false
-  },
-  {
-    id: "cat-trade",
-    name: "Na wymianę",
-    description: "Karty przeznaczone na handel i wymianę z graczami",
-    color: "emerald",
-    createdAt: new Date().toISOString(),
-    isDefault: false
-  }
-];
-
-// Helper functions for reading/writing JSON files
-function readJsonFile<T>(filePath: string, defaultValue: T): T {
-  try {
-    if (fs.existsSync(filePath)) {
-      const content = fs.readFileSync(filePath, 'utf-8');
-      return JSON.parse(content);
-    }
-  } catch (err) {
-    console.error(`Error reading ${filePath}:`, err);
-  }
-  return defaultValue;
-}
-
-function writeJsonFile<T>(filePath: string, data: T): void {
-  try {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
-  } catch (err) {
-    console.error(`Error writing ${filePath}:`, err);
-  }
-}
-
-// Initial Sample Collection if empty
-const INITIAL_COLLECTION = [
-  {
-    id: "col-1",
-    cardId: "055db36d-0683-4318-ae78-a3f290d23a4a",
-    quantity: 1,
-    quantityFoil: 0,
-    condition: "NM",
-    language: "EN",
-    purchasePrice: 1.50,
-    notes: "Staple w Commanderze",
-    binder: "Klaser Główny",
-    addedAt: new Date().toISOString(),
-    card: {
-      id: "055db36d-0683-4318-ae78-a3f290d23a4a",
-      name: "Sol Ring",
-      cmc: 1,
-      type_line: "Artifact",
-      oracle_text: "{T}: Add {C}{C}.",
-      colors: [],
-      color_identity: [],
-      mana_cost: "{1}",
-      set: "cmm",
-      set_name: "Commander Masters",
-      collector_number: "410",
-      rarity: "uncommon",
-      released_at: "2023-08-04",
-      image_uris: {
-        small: "https://cards.scryfall.io/small/front/0/5/055db36d-0683-4318-ae78-a3f290d23a4a.jpg",
-        normal: "https://cards.scryfall.io/normal/front/0/5/055db36d-0683-4318-ae78-a3f290d23a4a.jpg",
-        large: "https://cards.scryfall.io/large/front/0/5/055db36d-0683-4318-ae78-a3f290d23a4a.jpg",
-        art_crop: "https://cards.scryfall.io/art_crop/front/0/5/055db36d-0683-4318-ae78-a3f290d23a4a.jpg"
-      },
-      prices: {
-        usd: "1.65",
-        usd_foil: "3.20",
-        eur: "1.45",
-        eur_foil: "2.80"
-      },
-      edhrec_rank: 1,
-      legalities: { commander: "legal", vintage: "restricted", legacy: "banned" },
-      scryfall_uri: "https://scryfall.com/card/cmm/410/sol-ring"
-    }
-  },
-  {
-    id: "col-2",
-    cardId: "dbe1ed1c-5154-4e78-81d3-433e4de6e43f",
-    quantity: 1,
-    quantityFoil: 1,
-    condition: "NM",
-    language: "EN",
-    purchasePrice: 45.00,
-    notes: "Karta Mythic z LTR setu",
-    binder: "Klaser Główny",
-    addedAt: new Date().toISOString(),
-    card: {
-      id: "dbe1ed1c-5154-4e78-81d3-433e4de6e43f",
-      name: "The One Ring",
-      cmc: 4,
-      type_line: "Legendary Artifact",
-      oracle_text: "Indestructible\nWhen The One Ring enters the battlefield, if you cast it, you gain protection from everything until your next turn.\nAt the beginning of your upkeep, you lose 1 life for each burden counter on The One Ring.\n{T}: Put a burden counter on The One Ring, then draw a card for each burden counter on it.",
-      colors: [],
-      color_identity: [],
-      mana_cost: "{4}",
-      set: "ltr",
-      set_name: "The Lord of the Rings: Tales of Middle-earth",
-      collector_number: "246",
-      rarity: "mythic",
-      released_at: "2023-06-23",
-      edhrec_rank: 124,
-      image_uris: {
-        small: "https://cards.scryfall.io/small/front/d/b/dbe1ed1c-5154-4e78-81d3-433e4de6e43f.jpg",
-        normal: "https://cards.scryfall.io/normal/front/d/b/dbe1ed1c-5154-4e78-81d3-433e4de6e43f.jpg",
-        large: "https://cards.scryfall.io/large/front/d/b/dbe1ed1c-5154-4e78-81d3-433e4de6e43f.jpg",
-        art_crop: "https://cards.scryfall.io/art_crop/front/d/b/dbe1ed1c-5154-4e78-81d3-433e4de6e43f.jpg"
-      },
-      prices: {
-        usd: "88.50",
-        usd_foil: "105.00",
-        eur: "79.00",
-        eur_foil: "95.00"
-      },
-      legalities: { modern: "legal", commander: "legal", legacy: "legal" },
-      scryfall_uri: "https://scryfall.com/card/ltr/246/the-one-ring"
-    }
-  },
-  {
-    id: "col-3",
-    cardId: "0005a794-7d2d-45ec-8a71-fbd2958022a1",
-    quantity: 4,
-    quantityFoil: 0,
-    condition: "NM",
-    language: "EN",
-    purchasePrice: 0.50,
-    notes: "Klasyczny klasyk w czerwieni",
-    binder: "Klaser Główny",
-    addedAt: new Date().toISOString(),
-    card: {
-      id: "0005a794-7d2d-45ec-8a71-fbd2958022a1",
-      name: "Lightning Bolt",
-      cmc: 1,
-      type_line: "Instant",
-      oracle_text: "Lightning Bolt deals 3 damage to any target.",
-      colors: ["R"],
-      color_identity: ["R"],
-      mana_cost: "{R}",
-      set: "2x2",
-      set_name: "Double Masters 2022",
-      collector_number: "117",
-      rarity: "uncommon",
-      released_at: "2022-07-08",
-      edhrec_rank: 64,
-      image_uris: {
-        small: "https://cards.scryfall.io/small/front/f/5/f50328d5-3e3d-4078-8d7c-300188ef77a6.jpg",
-        normal: "https://cards.scryfall.io/normal/front/f/5/f50328d5-3e3d-4078-8d7c-300188ef77a6.jpg",
-        large: "https://cards.scryfall.io/large/front/f/5/f50328d5-3e3d-4078-8d7c-300188ef77a6.jpg",
-        art_crop: "https://cards.scryfall.io/art_crop/front/f/5/f50328d5-3e3d-4078-8d7c-300188ef77a6.jpg"
-      },
-      prices: {
-        usd: "0.80",
-        usd_foil: "2.10",
-        eur: "0.75",
-        eur_foil: "1.90"
-      },
-      legalities: { modern: "legal", commander: "legal", legacy: "legal", pauper: "legal" },
-      scryfall_uri: "https://scryfall.com/card/2x2/117/lightning-bolt"
-    }
-  },
-  {
-    id: "col-4",
-    cardId: "dbe1ed1c-5154-4e78-81d3-433e4de6e43f-rhystic",
-    quantity: 1,
-    quantityFoil: 0,
-    condition: "EX",
-    language: "EN",
-    purchasePrice: 30.00,
-    notes: "Did you pay the 1?",
-    binder: "Klaser Główny",
-    addedAt: new Date().toISOString(),
-    card: {
-      id: "dbe1ed1c-5154-4e78-81d3-433e4de6e43f-rhystic",
-      name: "Rhystic Study",
-      cmc: 3,
-      type_line: "Enchantment",
-      oracle_text: "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.",
-      colors: ["U"],
-      color_identity: ["U"],
-      mana_cost: "{2}{U}",
-      set: "woe",
-      set_name: "Wilds of Eldraine",
-      collector_number: "15",
-      rarity: "rare",
-      released_at: "2023-09-08",
-      edhrec_rank: 14,
-      image_uris: {
-        small: "https://cards.scryfall.io/small/front/d/6/d6635e26-3963-4f35-b0d3-3f0f665539a6.jpg",
-        normal: "https://cards.scryfall.io/normal/front/d/6/d6635e26-3963-4f35-b0d3-3f0f665539a6.jpg",
-        large: "https://cards.scryfall.io/large/front/d/6/d6635e26-3963-4f35-b0d3-3f0f665539a6.jpg",
-        art_crop: "https://cards.scryfall.io/art_crop/front/d/6/d6635e26-3963-4f35-b0d3-3f0f665539a6.jpg"
-      },
-      prices: {
-        usd: "38.50",
-        usd_foil: "45.00",
-        eur: "34.00",
-        eur_foil: "41.00"
-      },
-      legalities: { commander: "legal", legacy: "legal", vintage: "legal" },
-      scryfall_uri: "https://scryfall.com/card/woe/15/rhystic-study"
-    }
-  }
-];
-
-if (!fs.existsSync(COLLECTION_FILE)) {
-  writeJsonFile(COLLECTION_FILE, INITIAL_COLLECTION);
-}
-
-const KNOWN_EDHREC_RANKS: Record<string, number> = {
-  "sol ring": 1,
-  "arcane signet": 2,
-  "swords to plowshares": 3,
-  "command tower": 4,
-  "beast within": 7,
-  "counterspell": 8,
-  "cyclonic rift": 9,
-  "cultivate": 11,
-  "chaos warp": 12,
-  "rhystic study": 14,
-  "path to exile": 15,
-  "kodama's reach": 18,
-  "demonic tutor": 22,
-  "heroic intervention": 28,
-  "teferi's protection": 31,
-  "esper sentinel": 42,
-  "lightning bolt": 64,
-  "the one ring": 124,
-  "animar, soul of elements": 2371,
-  "pestermite": 10922,
-};
-
-function backfillEdhrecRanks() {
-  try {
-    const filesToMigrate: string[] = [];
-    if (fs.existsSync(COLLECTION_FILE)) filesToMigrate.push(COLLECTION_FILE);
-
-    const usersDir = path.join(DATA_DIR, 'users');
-    if (fs.existsSync(usersDir)) {
-      const userFolders = fs.readdirSync(usersDir);
-      for (const u of userFolders) {
-        const userCol = path.join(usersDir, u, 'collection.json');
-        if (fs.existsSync(userCol)) filesToMigrate.push(userCol);
-      }
-    }
-
-    for (const filePath of filesToMigrate) {
-      const items = readJsonFile<any[]>(filePath, []);
-      let changed = false;
-      items.forEach(item => {
-        if (item.card && (item.card.edhrec_rank === undefined || item.card.edhrec_rank === null)) {
-          const nameKey = (item.card.name || '').toLowerCase().trim();
-          if (KNOWN_EDHREC_RANKS[nameKey]) {
-            item.card.edhrec_rank = KNOWN_EDHREC_RANKS[nameKey];
-            changed = true;
-          }
-        }
-      });
-      if (changed) {
-        writeJsonFile(filePath, items);
-        console.log(`[Migration] Backfilled edhrec_rank in ${filePath}`);
-      }
-    }
-  } catch (err) {
-    console.error('Error during backfillEdhrecRanks:', err);
-  }
-}
-backfillEdhrecRanks();
 
 // Scryfall API: wspólna kolejka dla całego serwera (Scryfall prosi o 50–100 ms
 // odstępu między zapytaniami, ~10/s) + pamięć podręczna wyników.
@@ -1839,12 +1545,7 @@ app.get('/api/scryfall/prints', async (req, res) => {
         if (card.oracle_id) targetOracleId = card.oracle_id;
         if (!targetName && card.name) targetName = card.name;
       } catch (_) {
-        const collection = readJsonFile<any[]>(COLLECTION_FILE, []);
-        const item = collection.find(c => c.cardId === cardId || c.card?.id === cardId);
-        if (item && item.card) {
-          if (item.card.oracle_id) targetOracleId = item.card.oracle_id;
-          if (!targetName && item.card.name) targetName = item.card.name;
-        }
+        // karta nieznana w Scryfall: szukamy dalej po nazwie, jeśli ją podano
       }
     }
 
@@ -2141,9 +1842,11 @@ app.delete('/api/collection/:id', authMiddleware, async (req, res) => {
 // --- HISTORIA KOLEKCJI (wartość i liczba kart dzień po dniu) ---
 async function snapshotCollection(userId: string, game: GameId = DEFAULT_GAME): Promise<{ value: number; cards: number; currency: string }> {
   const [collection, settings] = await Promise.all([db.getCollection(userId, game), db.getSettings(userId)]);
-  const { value, cards } = collectionTotals(collection as any, settings as any);
-  await db.upsertCollectionSnapshot(userId, value, cards, (settings as any).currency || 'PLN', game);
-  return { value, cards, currency: (settings as any).currency || 'PLN' };
+  // Konto bez zapisanych ustawień (settings = null): wycena według ustawień domyślnych, w złotówkach
+  const currency = settings?.currency || 'PLN';
+  const { value, cards } = collectionTotals(collection, settings || DEFAULT_SETTINGS);
+  await db.upsertCollectionSnapshot(userId, value, cards, currency, game);
+  return { value, cards, currency };
 }
 
 app.get('/api/collection/history', authMiddleware, async (req, res) => {
@@ -2572,53 +2275,36 @@ app.delete('/api/catalogs/:id', authMiddleware, async (req, res) => {
   }
 });
 
-// --- USERS LIST ENDPOINT (PUBLIC / REGISTERED USERS) ---
+// --- LISTA GRACZY (zakładka „Gracze”, tylko dla zalogowanych) ---
 
-app.get('/api/users', async (req, res) => {
+app.get('/api/users', authMiddleware, async (_req, res) => {
   try {
-    const restricted = await restrictedUsers();
-    const rawUsers = (await db.getAllUsers()).filter((u) => !restricted.banned.has(u.id));
+    const [restricted, users, locations] = await Promise.all([
+      restrictedUsers(),
+      db.getUserSummaries(),
+      db.getAllLocations().catch(() => [] as db.UserLocation[])
+    ]);
     // Miejscowość jest opcjonalna i podawana świadomie przez użytkownika (pokazujemy tylko miasto).
-    const locations = new Map<string, db.UserLocation>((await db.getAllLocations().catch(() => [] as db.UserLocation[])).map((l) => [l.userId, l] as const));
-    const result = await Promise.all(
-      rawUsers.map(async (u) => {
-        try {
-          const col = await db.getCollection(u.id);
-          const wishlist = await db.getWishlist(u.id);
-          const forSaleItems = restricted.saleHidden.has(u.id) ? [] : col.filter((item) => Boolean(item.isForSale));
-          const forSaleCount = forSaleItems.reduce((sum, item) => sum + (item.quantity || 0) + (item.quantityFoil || 0), 0);
-          const totalCardsCount = col.reduce((sum, item) => sum + (item.quantity || 0) + (item.quantityFoil || 0), 0);
-          const settings = await db.getSettings(u.id);
-
+    const cities = new Map(locations.map((l) => [l.userId, l.city] as const));
+    res.json(
+      users
+        .filter((u) => !restricted.banned.has(u.id))
+        .map((u) => {
+          const saleHidden = restricted.saleHidden.has(u.id);
           return {
             id: u.id,
             username: u.username,
             createdAt: u.createdAt,
-            forSaleCount,
-            forSaleItemsCount: forSaleItems.length,
-            wishlistCount: wishlist.length,
-            totalCardsCount,
-            currency: settings?.currency || 'PLN',
-            city: locations.get(u.id)?.city || null
+            forSaleCount: saleHidden ? 0 : u.saleCards,
+            forSaleItemsCount: saleHidden ? 0 : u.saleItems,
+            wishlistCount: u.wishlistItems,
+            totalCardsCount: u.totalCards,
+            currency: u.currency || 'PLN',
+            city: cities.get(u.id) || null
           };
-        } catch {
-          return {
-            id: u.id,
-            username: u.username,
-            createdAt: u.createdAt,
-            forSaleCount: 0,
-            forSaleItemsCount: 0,
-            wishlistCount: 0,
-            totalCardsCount: 0,
-            currency: 'PLN',
-            city: locations.get(u.id)?.city || null
-          };
-        }
-      })
+        })
     );
-    res.json(result);
   } catch (err: any) {
-    console.error('Error in /api/users:', err);
     sendServerError(res, err, '/api/users', 'Błąd pobierania listy użytkowników.');
   }
 });
@@ -4227,4 +3913,8 @@ async function startServer() {
   });
 }
 
-startServer();
+// Bez bazy (gdy jest skonfigurowana) serwer nie działa: kończymy proces, a Docker uruchomi go ponownie.
+startServer().catch((err) => {
+  console.error('[Start] Serwer nie wystartował:', err?.message || err);
+  process.exit(1);
+});

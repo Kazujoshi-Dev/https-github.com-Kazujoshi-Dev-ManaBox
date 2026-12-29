@@ -13,7 +13,10 @@ Serwer publikuje wpisy codziennie o 23:30 (Europe/Warsaw) w zakładce „Dzienni
 Przykład: `{ id: '2026-10-09-przyklad', day: '2026-10-09', type: 'new', area: 'Talie', text: 'Możesz teraz…', textEn: 'You can now…' }`
 
 ## Wdrożenie
-Produkcja: `git pull && docker compose up -d --build` na serwerze. Zmiany idą bezpośrednio na `main`.
+Produkcja: `./scripts/deploy.sh` na serwerze (kopia bazy, budowanie, start, powrót do poprzedniej wersji przy błędzie, porównanie danych przed i po). Zmiany idą bezpośrednio na `main`.
+- Dane graczy są tylko w wolumenie `pgdata`. Nigdy `docker compose down -v` ani `docker volume rm`.
+- Zmiany schematu w `src/server/db/schema.ts` tylko dodające (`ADD COLUMN IF NOT EXISTS` itp.), żeby poprzednia wersja aplikacji nadal działała po wycofaniu.
+- Przed wysłaniem zmian: `npm run lint` i `npm test`.
 
 ## Styl UI
 - Paleta stone + jeden akcent amber; emerald tylko dla pieniędzy/wzrostów, rose dla strat i akcji niszczących.

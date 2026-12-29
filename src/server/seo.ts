@@ -370,15 +370,17 @@ async function salePage(ref: string, folderSlug?: string, game: GameId = DEFAULT
   const gameName = GAMES[game].name;
 
   const top = sorted.slice(0, 3).map((i) => i.card.name);
+  // Bez liczby kart w tytule i opisie: Messenger i Facebook zapamiętują podgląd linku na długo,
+  // więc po dodaniu kolejnych kart pokazywałyby nieaktualną liczbę. Dokładna liczba jest w treści strony.
   const title = clip(
     folder
-      ? `${folder.name}: karty ${label} na sprzedaż od ${user.username} (${kart(n)}) | ${SITE_NAME}`
-      : `Karty ${label} na sprzedaż: ${user.username} (${kart(n)}) | ${SITE_NAME}`,
+      ? `${folder.name}: karty ${label} na sprzedaż od ${user.username} | ${SITE_NAME}`
+      : `Karty ${label} na sprzedaż: ${user.username} | ${SITE_NAME}`,
     90
   );
   const description = clip(
     n
-      ? `${kart(n)} ${gameName} na sprzedaż od ${user.username}${top.length ? `${n > top.length ? ', między innymi' : ':'} ${top.join(', ')}` : ''}. Zobacz ceny i napisz do sprzedawcy w Mana Screw.`
+      ? `Karty ${gameName} na sprzedaż od ${user.username}${top.length ? `, między innymi ${top.join(', ')}` : ''}. Zobacz ceny i napisz do sprzedawcy w Mana Screw.`
       : `Oferta kart ${gameName} gracza ${user.username} w Mana Screw. Obecnie brak kart na sprzedaż.`,
     200
   );
@@ -435,7 +437,7 @@ ${appFooter}`;
     status: 200,
     meta: {
       title: clip(`Lista życzeń ${user.username}: szukane karty ${label} | ${SITE_NAME}`, 90),
-      description: clip(`${user.username} szuka ${kart(names.length)} ${gameName}${names.length ? `, między innymi ${names.slice(0, 3).join(', ')}` : ''}. Masz je? Napisz w Mana Screw.`, 200),
+      description: clip(`${user.username} szuka kart ${gameName}${names.length ? `, między innymi ${names.slice(0, 3).join(', ')}` : ''}. Masz je? Napisz w Mana Screw.`, 200),
       path: `/szukam/${encodeURIComponent(user.username)}${gameQuery(game)}`,
       type: 'profile',
       // Lista życzeń jest dostępna z linku, ale nie promujemy jej w wynikach wyszukiwania
@@ -467,11 +469,13 @@ async function offerOgImage(kind: 'sprzedam' | 'szukam', ref: string, folderSlug
 // ---------- cache wyników ----------
 
 const PAGE_TTL_MS = 5 * 60 * 1000;
+/** Oferta i lista życzeń: krótko, bo link często trafia na czat zaraz po dodaniu kart. */
+const OFFER_TTL_MS = 30 * 1000;
 const pageCache = new Map<string, { at: number; page: RenderedPage }>();
 
-async function cachedPage(key: string, build: () => Promise<RenderedPage>): Promise<RenderedPage> {
+async function cachedPage(key: string, ttlMs: number, build: () => Promise<RenderedPage>): Promise<RenderedPage> {
   const hit = pageCache.get(key);
-  if (hit && Date.now() - hit.at < PAGE_TTL_MS) return hit.page;
+  if (hit && Date.now() - hit.at < ttlMs) return hit.page;
   const page = await build();
   // 404 nie cache'ujemy: talia, którą ktoś właśnie upublicznił, ma być widoczna od razu
   if (page.status !== 200) return page;
@@ -608,7 +612,7 @@ export function registerSeoRoutes(app: express.Express, getTemplate: (req: expre
         const folderSlug = m[3] ? m[3].toLowerCase() : undefined;
         const game = gameOf(req);
         const key = `${m[1]}:${m[1] === 'talia' ? '' : `${game}:`}${ref.toLowerCase()}${folderSlug ? `/${folderSlug}` : ''}`;
-        page = await cachedPage(key, () =>
+        page = await cachedPage(key, m[1] === 'talia' ? PAGE_TTL_MS : OFFER_TTL_MS, () =>
           m[1] === 'talia' ? deckPage(ref) : m[1] === 'sprzedam' ? salePage(ref, folderSlug, game) : wishlistPage(ref, game)
         );
       } else {

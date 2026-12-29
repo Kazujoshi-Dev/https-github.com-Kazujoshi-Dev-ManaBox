@@ -2,30 +2,33 @@ import { langFromCard } from './utils/formatters';
 import { useChangelogBadge } from './hooks/useChangelogBadge';
 import { parsePublicLink, publicPath } from './utils/publicLinks';
 import React, { useState, useCallback, useEffect } from 'react';
-import { lazyWithReload } from './utils/lazyWithReload';
+import { lazyWithReload, preloadLazyModules } from './utils/lazyWithReload';
 import { ScryfallCard, CollectionItem, DeckItem, CardCondition, CardLanguage, AppSettings, RegisteredUserSummary, WishlistItem, AuthUser } from './types';
 import { Header } from './components/Header';
 import { AuthView } from './components/AuthView';
 import { TabContent, NavigationTab } from './components/TabContent';
-import { SettingsPage } from './components/SettingsPage';
 import { CardModal } from './components/CardModal';
-import { DeckCreateModal } from './components/DeckCreateModal';
-import { ImportExportModal } from './components/ImportExportModal';
-import { DeckImportExportModal } from './components/DeckImportExportModal';
-import { CameraScannerModal } from './components/camera-scanner/CameraScannerModal';
-import { PublicSaleView } from './components/PublicSaleView';
-import { PublicWishlistView } from './components/PublicWishlistView';
-import { PublicDeckView } from './components/PublicDeckView';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { EmailLinkView } from './components/EmailLinkView';
 import { parseEmailLink, type EmailLink } from './utils/emailLinks';
-import { MailboxModal } from './components/messages/MailboxModal';
 import { SellQuantityModal } from './components/SellQuantityModal';
 import { Toast } from './components/Toast';
 import { MobileNav } from './components/MobileNav';
 import { AppFooter } from './components/AppFooter';
-import { CollectionHistoryModal } from './components/CollectionHistoryModal';
+import { ModalBoundary, PageBoundary, TabBoundary } from './components/ui/Loading';
+
+// Okna, ustawienia i strony publiczne ładują się dopiero przy otwarciu (skaner z OCR jest największy)
 const BugReportModal = lazyWithReload(() => import('./components/BugReportModal'));
+const SettingsPage = lazyWithReload(() => import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage })), { preload: true });
+const DeckCreateModal = lazyWithReload(() => import('./components/DeckCreateModal').then((m) => ({ default: m.DeckCreateModal })), { preload: true });
+const ImportExportModal = lazyWithReload(() => import('./components/ImportExportModal').then((m) => ({ default: m.ImportExportModal })), { preload: true });
+const DeckImportExportModal = lazyWithReload(() => import('./components/DeckImportExportModal').then((m) => ({ default: m.DeckImportExportModal })), { preload: true });
+const CameraScannerModal = lazyWithReload(() => import('./components/camera-scanner/CameraScannerModal').then((m) => ({ default: m.CameraScannerModal })), { preload: true });
+const PublicSaleView = lazyWithReload(() => import('./components/PublicSaleView').then((m) => ({ default: m.PublicSaleView })));
+const PublicWishlistView = lazyWithReload(() => import('./components/PublicWishlistView').then((m) => ({ default: m.PublicWishlistView })));
+const PublicDeckView = lazyWithReload(() => import('./components/PublicDeckView').then((m) => ({ default: m.PublicDeckView })));
+const MailboxModal = lazyWithReload(() => import('./components/messages/MailboxModal').then((m) => ({ default: m.MailboxModal })), { preload: true });
+const CollectionHistoryModal = lazyWithReload(() => import('./components/CollectionHistoryModal').then((m) => ({ default: m.CollectionHistoryModal })), { preload: true });
 
 const TAB_LABELS: Record<string, string> = {
   collection: 'Kolekcja', decks: 'Talie', 'community-decks': 'Talie społeczności', search: 'Szukaj kart', 'set-top': 'Top z dodatku', 'price-alerts': 'Alerty cenowe', spoilers: 'Spoilery', analytics: 'Statystyki',
@@ -314,6 +317,11 @@ export default function App() {
         .catch(() => {});
     }
   }, [currentUser]);
+
+  // Kolekcja jest już na ekranie: resztę zakładek i okien pobieramy w tle
+  useEffect(() => {
+    if (currentUser && !isLoading) preloadLazyModules();
+  }, [currentUser, isLoading]);
 
   // Licznik nieprzeczytanych odświeżany w tle (co 45 s, gdy karta jest widoczna, i po powrocie do karty)
   useEffect(() => {
@@ -726,14 +734,16 @@ export default function App() {
   if (publicDeckData) {
     return (
       <>
-        <PublicDeckView
-          deck={publicDeckData.deck}
-          owner={publicDeckData.owner}
-          settings={publicDeckData.settings}
-          isLoggedIn={Boolean(currentUser)}
-          onOpenLogin={() => setShowLoginModalFromPublic(true)}
-          showToast={showToast}
-        />
+        <PageBoundary>
+          <PublicDeckView
+            deck={publicDeckData.deck}
+            owner={publicDeckData.owner}
+            settings={publicDeckData.settings}
+            isLoggedIn={Boolean(currentUser)}
+            onOpenLogin={() => setShowLoginModalFromPublic(true)}
+            showToast={showToast}
+          />
+        </PageBoundary>
         {currentUser && (
           <div className="fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] right-6 z-40">
             <button
@@ -760,14 +770,16 @@ export default function App() {
   if (publicWishlistData) {
     return (
       <>
-        <PublicWishlistView
-          owner={publicWishlistData.owner}
-          wishlist={publicWishlistData.wishlist}
-          settings={publicWishlistData.settings}
-          isLoggedIn={Boolean(currentUser)}
-          onOpenLogin={() => setShowLoginModalFromPublic(true)}
-          showToast={showToast}
-        />
+        <PageBoundary>
+          <PublicWishlistView
+            owner={publicWishlistData.owner}
+            wishlist={publicWishlistData.wishlist}
+            settings={publicWishlistData.settings}
+            isLoggedIn={Boolean(currentUser)}
+            onOpenLogin={() => setShowLoginModalFromPublic(true)}
+            showToast={showToast}
+          />
+        </PageBoundary>
         {currentUser && (
           <div className="fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] right-6 z-40">
             <button
@@ -790,16 +802,18 @@ export default function App() {
   if (publicSaleData) {
     return (
       <>
-        <PublicSaleView
-          seller={publicSaleData.seller}
-          folder={publicSaleData.folder || null}
-          folders={publicSaleData.folders || []}
-          cards={publicSaleData.cards}
-          settings={publicSaleData.settings}
-          onOpenLogin={() => setShowLoginModalFromPublic(true)}
-          showToast={showToast}
-          currentUserId={currentUser?.id || null}
-        />
+        <PageBoundary>
+          <PublicSaleView
+            seller={publicSaleData.seller}
+            folder={publicSaleData.folder || null}
+            folders={publicSaleData.folders || []}
+            cards={publicSaleData.cards}
+            settings={publicSaleData.settings}
+            onOpenLogin={() => setShowLoginModalFromPublic(true)}
+            showToast={showToast}
+            currentUserId={currentUser?.id || null}
+          />
+        </PageBoundary>
         {/* If user is already logged in, show floating button to switch back to their collection */}
         {currentUser && (
           <div className="fixed bottom-6 right-6 z-40">
@@ -898,15 +912,19 @@ export default function App() {
         game={game}
         onSwitchGame={() => setIsPickingGame(true)}
       />
-      {isHistoryOpen && <CollectionHistoryModal currency={settings.currency} onClose={() => setIsHistoryOpen(false)} />}
+      {isHistoryOpen && (
+        <ModalBoundary>
+          <CollectionHistoryModal currency={settings.currency} onClose={() => setIsHistoryOpen(false)} />
+        </ModalBoundary>
+      )}
       {isBugReportOpen && (
-        <React.Suspense fallback={null}>
+        <ModalBoundary>
           <BugReportModal
             page={`${TAB_LABELS[activeTab] ? t(TAB_LABELS[activeTab]) : activeTab}${activeTab === 'decks' && selectedDeck ? `: ${selectedDeck.name}` : ''}`}
             onClose={() => setIsBugReportOpen(false)}
             showToast={showToast}
           />
-        </React.Suspense>
+        </ModalBoundary>
       )}
 
       {/* Main View Container */}
@@ -919,22 +937,24 @@ export default function App() {
           </div>
         ) : (
           activeTab === 'settings' ? (
-            <SettingsPage
-              user={currentUser}
-              settings={settings}
-              onSaveSettings={updateSettings}
-              onLogoutAll={handleLogoutAll}
-              onPasswordChanged={(user, token) => handleAuthSuccess(user, token)}
-              onOpenImportExport={handleOpenCollectionImportExport}
-              onChangeLanguage={(lang) => changeLanguage(lang, true)}
-              onPurchasePricesCleared={() => patchCollectionItemsLocal(collection.map((c) => c.id), { purchasePrice: null })}
-              onAccountDeleted={() => {
-                handleUnauthorized();
-                setActiveTab('collection');
-                showToast(t('Twoje konto zostało usunięte. Dziękujemy za korzystanie z Mana Screw.'));
-              }}
-              showToast={showToast}
-            />
+            <TabBoundary>
+              <SettingsPage
+                user={currentUser}
+                settings={settings}
+                onSaveSettings={updateSettings}
+                onLogoutAll={handleLogoutAll}
+                onPasswordChanged={(user, token) => handleAuthSuccess(user, token)}
+                onOpenImportExport={handleOpenCollectionImportExport}
+                onChangeLanguage={(lang) => changeLanguage(lang, true)}
+                onPurchasePricesCleared={() => patchCollectionItemsLocal(collection.map((c) => c.id), { purchasePrice: null })}
+                onAccountDeleted={() => {
+                  handleUnauthorized();
+                  setActiveTab('collection');
+                  showToast(t('Twoje konto zostało usunięte. Dziękujemy za korzystanie z Mana Screw.'));
+                }}
+                showToast={showToast}
+              />
+            </TabBoundary>
           ) : (
           <TabContent
             onChangelogSeen={changelogBadge.markSeen}
@@ -1063,48 +1083,54 @@ export default function App() {
 
       {/* Camera OCR Card Scanner Modal */}
       {isScannerModalOpen && (
-        <CameraScannerModal
-          isOpen={isScannerModalOpen}
-          onClose={() => setIsScannerModalOpen(false)}
-          catalogs={catalogs}
-          settings={settings}
-          onSaveToCollection={saveToCollection}
-          showToast={showToast}
-        />
+        <ModalBoundary>
+          <CameraScannerModal
+            isOpen={isScannerModalOpen}
+            onClose={() => setIsScannerModalOpen(false)}
+            catalogs={catalogs}
+            settings={settings}
+            onSaveToCollection={saveToCollection}
+            showToast={showToast}
+          />
+        </ModalBoundary>
       )}
 
       {/* Collection Import / Export Modal (.txt and .json) */}
       {isCollectionImportExportOpen && (
-        <ImportExportModal
-          isOpen={isCollectionImportExportOpen}
-          initialTab={collectionImportExportTab}
-          collection={collection}
-          catalogs={catalogs}
-          onImportBulk={async (items, onProgress) => {
-            const ok = await bulkAddToCollection(items, onProgress);
-            if (!ok) throw new Error(t('Nie udało się zapisać wszystkich kart. Część mogła zostać dodana, sprawdź kolekcję.'));
-          }}
-          onCreateCatalog={(name) => createCatalog(name)}
-          onClose={() => setIsCollectionImportExportOpen(false)}
-          showToast={showToast}
-        />
+        <ModalBoundary>
+          <ImportExportModal
+            isOpen={isCollectionImportExportOpen}
+            initialTab={collectionImportExportTab}
+            collection={collection}
+            catalogs={catalogs}
+            onImportBulk={async (items, onProgress) => {
+              const ok = await bulkAddToCollection(items, onProgress);
+              if (!ok) throw new Error(t('Nie udało się zapisać wszystkich kart. Część mogła zostać dodana, sprawdź kolekcję.'));
+            }}
+            onCreateCatalog={(name) => createCatalog(name)}
+            onClose={() => setIsCollectionImportExportOpen(false)}
+            showToast={showToast}
+          />
+        </ModalBoundary>
       )}
 
       {/* Deck Import Modal (.txt) */}
       {isDeckImportModalOpen && (
-        <DeckImportExportModal
-          isOpen={isDeckImportModalOpen}
-          initialTab="import"
-          onClose={() => setIsDeckImportModalOpen(false)}
-          onCreateDeck={async (deckData) => {
-            const newDeck = await createDeck(deckData);
-            if (newDeck) {
-              setSelectedDeck(newDeck);
-              setActiveTab('decks');
-            }
-          }}
-          showToast={showToast}
-        />
+        <ModalBoundary>
+          <DeckImportExportModal
+            isOpen={isDeckImportModalOpen}
+            initialTab="import"
+            onClose={() => setIsDeckImportModalOpen(false)}
+            onCreateDeck={async (deckData) => {
+              const newDeck = await createDeck(deckData);
+              if (newDeck) {
+                setSelectedDeck(newDeck);
+                setActiveTab('decks');
+              }
+            }}
+            showToast={showToast}
+          />
+        </ModalBoundary>
       )}
 
       {/* Card Detail & Add/Edit Modal */}
@@ -1140,29 +1166,33 @@ export default function App() {
 
       {/* Deck Create / Edit Modal */}
       {isDeckCreateModalOpen && (
-        <DeckCreateModal
-          isOpen={isDeckCreateModalOpen}
-          deckToEdit={deckToEdit}
-          collection={collection}
-          onClose={() => {
-            setIsDeckCreateModalOpen(false);
-            setDeckToEdit(null);
-          }}
-          onCreateDeck={handleCreateDeckSuccess}
-          onUpdateDeck={handleUpdateDeckMetadata}
-        />
+        <ModalBoundary>
+          <DeckCreateModal
+            isOpen={isDeckCreateModalOpen}
+            deckToEdit={deckToEdit}
+            collection={collection}
+            onClose={() => {
+              setIsDeckCreateModalOpen(false);
+              setDeckToEdit(null);
+            }}
+            onCreateDeck={handleCreateDeckSuccess}
+            onUpdateDeck={handleUpdateDeckMetadata}
+          />
+        </ModalBoundary>
       )}
 
       {/* Mailbox Modal */}
       {isMailboxOpen && (
-        <MailboxModal
-          isOpen={isMailboxOpen}
-          onClose={() => setIsMailboxOpen(false)}
-          currentUser={currentUser}
-          availableUsers={registeredUsers}
-          onUnreadCountChange={setUnreadMessagesCount}
-          showToast={showToast}
-        />
+        <ModalBoundary>
+          <MailboxModal
+            isOpen={isMailboxOpen}
+            onClose={() => setIsMailboxOpen(false)}
+            currentUser={currentUser}
+            availableUsers={registeredUsers}
+            onUnreadCountChange={setUnreadMessagesCount}
+            showToast={showToast}
+          />
+        </ModalBoundary>
       )}
 
       {/* Sell Quantity Modal */}

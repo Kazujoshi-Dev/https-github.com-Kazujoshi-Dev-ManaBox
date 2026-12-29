@@ -28,8 +28,36 @@ export function reloadAfterChunkError(): boolean {
   return true;
 }
 
-/** React.lazy, który po nieudanym doładowaniu modułu (np. po wdrożeniu) przeładowuje stronę. */
-export function lazyWithReload<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>) {
+/** Moduły do pobrania w tle, w kolejności rejestracji. */
+const preloadQueue: Array<() => Promise<unknown>> = [];
+let preloadStarted = false;
+
+/**
+ * Pobiera w tle zakładki i okna oznaczone `preload`, po jednym, gdy przeglądarka jest wolna.
+ * Start aplikacji pozostaje szybki, a późniejsze otwarcie zakładki nie czeka na sieć
+ * i nie zależy od plików, które mogły zniknąć po wdrożeniu nowej wersji.
+ */
+export function preloadLazyModules(): void {
+  if (preloadStarted) return;
+  preloadStarted = true;
+  // Oszczędzanie danych włączone w telefonie: moduły pobierzemy dopiero przy otwarciu
+  if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+  const idle = (fn: () => void) =>
+    typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(fn, { timeout: 5000 }) : window.setTimeout(fn, 300);
+  const next = () => {
+    const load = preloadQueue.shift();
+    // Błąd pomijamy: moduł zostanie pobrany ponownie przy otwarciu
+    if (load) load().catch(() => undefined).finally(() => idle(next));
+  };
+  idle(next);
+}
+
+/**
+ * React.lazy, który po nieudanym doładowaniu modułu (np. po wdrożeniu) przeładowuje stronę.
+ * `preload`: moduł jest też pobierany w tle po starcie aplikacji (preloadLazyModules).
+ */
+export function lazyWithReload<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>, opts: { preload?: boolean } = {}) {
+  if (opts.preload) preloadQueue.push(factory);
   return lazy(() =>
     factory().catch((err) => {
       if (reloadAfterChunkError()) {

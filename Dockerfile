@@ -22,7 +22,7 @@ ENV NODE_ENV=production \
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-COPY package.json schema.sql ./
+COPY package.json ./
 
 # Katalog na lokalne dane (fallback JSON) należy do użytkownika bez uprawnień roota.
 RUN mkdir -p /app/data && chown -R bun:bun /app/data

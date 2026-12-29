@@ -419,7 +419,7 @@ export const publicSaleApi = {
 
 export const usersApi = {
   getAll: async (): Promise<RegisteredUserSummary[]> => {
-    const res = await fetch('/api/users');
+    const res = await fetchWithAuth('/api/users');
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(tServer(err.error) || t('Błąd pobierania listy użytkowników ({status})', { status: res.status }));

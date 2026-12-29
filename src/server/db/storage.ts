@@ -49,6 +49,11 @@ if (dbUrl || pgHost) {
   }
 }
 
+/** Czy w środowisku podano bazę danych (wtedy nie wolno po cichu przejść na pliki JSON). */
+export function isPostgresConfigured(): boolean {
+  return Boolean(dbUrl || pgHost);
+}
+
 export function getPool(): pg.Pool | null {
   return pool;
 }

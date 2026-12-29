@@ -1,6 +1,10 @@
 import path from 'path';
 import fs from 'fs';
 import { withDb, readJsonFile, writeJsonAtomic, getUserDir, DATA_DIR } from '../storage';
+import { getAllUsers } from './userRepository';
+import { getCollection } from './collectionRepository';
+import { getWishlist } from './wishlistRepository';
+import { getSettings } from './settingsRepository';
 
 /**
  * Profil użytkownika: opcjonalna miejscowość (do mapy sprzedawców).
@@ -128,5 +132,79 @@ export async function getWishlistMatches(
       return out;
     },
     () => ({})
+  );
+}
+
+export interface UserSummary {
+  id: string;
+  username: string;
+  createdAt: string;
+  /** Wszystkie karty w kolekcji MTG (sztuki). */
+  totalCards: number;
+  /** Karty na sprzedaż (sztuki) i liczba pozycji. */
+  saleCards: number;
+  saleItems: number;
+  wishlistItems: number;
+  currency: string | null;
+}
+
+/**
+ * Lista graczy z licznikami do zakładki „Gracze”. Liczy baza, jednym zapytaniem:
+ * wczytywanie całych kolekcji (z danymi kart) tylko po to, żeby policzyć sztuki, trwało
+ * tym dłużej, im więcej było graczy i kart. Brak ilości (NULL) to jedna sztuka, jak w mapCollectionRow.
+ */
+export async function getUserSummaries(): Promise<UserSummary[]> {
+  return withDb(
+    async (p) => {
+      const res = await p.query(
+        `SELECT u.id, u.username, u.created_at, s.currency,
+                COALESCE(c.total_cards, 0)::int AS total_cards,
+                COALESCE(c.sale_cards, 0)::int AS sale_cards,
+                COALESCE(c.sale_items, 0)::int AS sale_items,
+                COALESCE(w.wishlist_items, 0)::int AS wishlist_items
+           FROM users u
+           LEFT JOIN (
+             SELECT user_id,
+                    SUM(COALESCE(quantity, 1) + COALESCE(quantity_foil, 0)) AS total_cards,
+                    SUM(COALESCE(quantity, 1) + COALESCE(quantity_foil, 0)) FILTER (WHERE is_for_sale) AS sale_cards,
+                    COUNT(*) FILTER (WHERE is_for_sale) AS sale_items
+               FROM user_collections WHERE game = 'mtg' GROUP BY user_id
+           ) c ON c.user_id = u.id
+           LEFT JOIN (
+             SELECT user_id, COUNT(*) AS wishlist_items FROM user_wishlists WHERE game = 'mtg' GROUP BY user_id
+           ) w ON w.user_id = u.id
+           LEFT JOIN user_settings s ON s.user_id = u.id
+          ORDER BY u.created_at DESC`
+      );
+      return res.rows.map((r) => ({
+        id: r.id,
+        username: r.username,
+        createdAt: r.created_at || '',
+        totalCards: r.total_cards,
+        saleCards: r.sale_cards,
+        saleItems: r.sale_items,
+        wishlistItems: r.wishlist_items,
+        currency: r.currency ?? null
+      }));
+    },
+    async () => {
+      const qty = (i: { quantity?: number; quantityFoil?: number }) => (i.quantity || 0) + (i.quantityFoil || 0);
+      return Promise.all(
+        (await getAllUsers()).map(async (u) => {
+          const [collection, wishlist, settings] = await Promise.all([getCollection(u.id), getWishlist(u.id), getSettings(u.id)]);
+          const sale = collection.filter((i) => i.isForSale);
+          return {
+            id: u.id,
+            username: u.username,
+            createdAt: u.createdAt,
+            totalCards: collection.reduce((sum, i) => sum + qty(i), 0),
+            saleCards: sale.reduce((sum, i) => sum + qty(i), 0),
+            saleItems: sale.length,
+            wishlistItems: wishlist.length,
+            currency: settings?.currency || null
+          };
+        })
+      );
+    }
   );
 }

@@ -1,10 +1,7 @@
-import React, { Suspense } from 'react';
-import { useT, MAIN_BINDER } from '../i18n';
+import React from 'react';
+import { MAIN_BINDER } from '../i18n';
 import { lazyWithReload } from '../utils/lazyWithReload';
-import { Changelog } from './Changelog';
-
-// Panel administratora ładowany tylko, gdy ktoś go otworzy
-const AdminPanel = lazyWithReload(() => import('./AdminPanel'));
+import { TabBoundary } from './ui/Loading';
 import {
   CollectionItem,
   WishlistItem,
@@ -15,17 +12,21 @@ import {
   AuthUser
 } from '../types';
 import { CollectionList } from './CollectionList';
-import { DeckBuilder } from './DeckBuilder';
-import { DeckList } from './DeckList';
-import { CardSearch } from './CardSearch';
-import { SetTopCards } from './SetTopCards';
-import { Analytics } from './Analytics';
-import { Wishlist } from './Wishlist';
-import { ForSaleList } from './ForSaleList';
-import { UsersList } from './UsersList';
-import { SpoilersView } from './SpoilersView';
-import { CommunityDecks } from './CommunityDecks';
-import { PriceAlerts } from './PriceAlerts';
+
+// Kolekcja jest pierwszą zakładką, więc jest w głównym pliku. Pozostałe ładują się przy pierwszym otwarciu.
+const AdminPanel = lazyWithReload(() => import('./AdminPanel'));
+const DeckBuilder = lazyWithReload(() => import('./DeckBuilder').then((m) => ({ default: m.DeckBuilder })), { preload: true });
+const DeckList = lazyWithReload(() => import('./DeckList').then((m) => ({ default: m.DeckList })), { preload: true });
+const CardSearch = lazyWithReload(() => import('./CardSearch').then((m) => ({ default: m.CardSearch })), { preload: true });
+const SetTopCards = lazyWithReload(() => import('./SetTopCards').then((m) => ({ default: m.SetTopCards })), { preload: true });
+const Analytics = lazyWithReload(() => import('./Analytics').then((m) => ({ default: m.Analytics })), { preload: true });
+const Wishlist = lazyWithReload(() => import('./Wishlist').then((m) => ({ default: m.Wishlist })), { preload: true });
+const ForSaleList = lazyWithReload(() => import('./ForSaleList').then((m) => ({ default: m.ForSaleList })), { preload: true });
+const UsersList = lazyWithReload(() => import('./UsersList').then((m) => ({ default: m.UsersList })), { preload: true });
+const SpoilersView = lazyWithReload(() => import('./SpoilersView').then((m) => ({ default: m.SpoilersView })), { preload: true });
+const CommunityDecks = lazyWithReload(() => import('./CommunityDecks').then((m) => ({ default: m.CommunityDecks })), { preload: true });
+const PriceAlerts = lazyWithReload(() => import('./PriceAlerts').then((m) => ({ default: m.PriceAlerts })), { preload: true });
+const Changelog = lazyWithReload(() => import('./Changelog').then((m) => ({ default: m.Changelog })), { preload: true });
 
 export type NavigationTab = 'collection' | 'decks' | 'community-decks' | 'search' | 'set-top' | 'price-alerts' | 'spoilers' | 'analytics' | 'wishlist' | 'for-sale' | 'users' | 'changelog' | 'admin' | 'settings';
 
@@ -95,7 +96,7 @@ interface TabContentProps {
   showToast?: (message: string) => void;
 }
 
-export const TabContent: React.FC<TabContentProps> = ({
+const ActiveTab: React.FC<TabContentProps> = ({
   onChangelogSeen,
   activeTab,
   setActiveTab,
@@ -145,7 +146,6 @@ export const TabContent: React.FC<TabContentProps> = ({
   onProfileRequestHandled,
   onOpenCommunityDeck,
 }) => {
-  const t = useT();
   switch (activeTab) {
     case 'collection':
       return (
@@ -287,11 +287,7 @@ export const TabContent: React.FC<TabContentProps> = ({
 
     case 'admin':
       if (!currentUser?.isAdmin) return null;
-      return (
-        <Suspense fallback={<p className="text-sm text-stone-400 p-4">{t('Ładowanie panelu...')}</p>}>
-          <AdminPanel currentUser={currentUser} showToast={showToast} />
-        </Suspense>
-      );
+      return <AdminPanel currentUser={currentUser} showToast={showToast} />;
 
     case 'users':
       return (
@@ -309,3 +305,9 @@ export const TabContent: React.FC<TabContentProps> = ({
       return null;
   }
 };
+
+export const TabContent: React.FC<TabContentProps> = (props) => (
+  <TabBoundary>
+    <ActiveTab {...props} />
+  </TabBoundary>
+);

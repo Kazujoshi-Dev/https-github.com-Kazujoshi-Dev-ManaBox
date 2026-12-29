@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { Catalog } from '../../types';
-import { getPool, setPostgresActive } from './storage';
+import { getPool, isPostgresConfigured, setPostgresActive } from './storage';
 
 /** Nazwa głównego klasera: każde konto ma dokładnie jeden, nie da się go usunąć ani przemianować. */
 export const MAIN_CATALOG_NAME = 'Klaser Główny';
@@ -20,15 +20,25 @@ export function newMainCatalog(isDefault = true): Catalog {
 /** Startowe katalogi nowego konta: tylko główny klaser. */
 export const DEFAULT_CATALOGS = (_userId: string): Catalog[] => [newMainCatalog(true)];
 
-export async function initDb(): Promise<void> {
+/** Ile razy próbujemy połączyć się z bazą przy starcie (co 2 s). */
+const CONNECT_ATTEMPTS = 15;
+/** Tworzenie tabel i migracje na dużej bazie mogą trwać dłużej niż domyślne 4 s puli. */
+const SCHEMA_TIMEOUT_MS = 120_000;
+
+/**
+ * Łączy się z bazą i sprawdza schemat. Pliki JSON są tylko dla uruchomienia bez skonfigurowanej bazy.
+ * Gdy baza jest skonfigurowana, ale nie działa, zgłaszamy błąd: praca na plikach w kontenerze
+ * wyglądałaby dla graczy jak puste konta, a ich zmiany zniknęłyby przy następnym wdrożeniu.
+ */
+export async function initDb(maxAttempts = CONNECT_ATTEMPTS): Promise<void> {
   const pool = getPool();
   if (!pool) {
+    if (isPostgresConfigured()) throw new Error('Nieprawidłowa konfiguracja PostgreSQL (DATABASE_URL / PGHOST).');
     setPostgresActive(false);
     console.log('[Storage] Using local JSON storage (No PostgreSQL connection configured)');
     return;
   }
 
-  const maxAttempts = (process.env.DATABASE_URL || process.env.PGHOST) ? 6 : 1;
   let attempt = 0;
 
   while (attempt < maxAttempts) {
@@ -36,7 +46,7 @@ export async function initDb(): Promise<void> {
     try {
       const client = await pool.connect();
       try {
-        await client.query(`
+        await client.query({ query_timeout: SCHEMA_TIMEOUT_MS, text: `
           CREATE TABLE IF NOT EXISTS users (
             id VARCHAR(64) PRIMARY KEY,
             email VARCHAR(255) UNIQUE NOT NULL,
@@ -348,7 +358,7 @@ export async function initDb(): Promise<void> {
           -- jeden główny klaser na konto i grę
           DROP INDEX IF EXISTS uq_user_catalogs_main;
           CREATE UNIQUE INDEX IF NOT EXISTS uq_user_catalogs_main_game ON user_catalogs(user_id, game) WHERE is_main;
-        `);
+        ` } as any);
         setPostgresActive(true);
         console.log('[Storage] PostgreSQL connected & database schema verified successfully');
         return;
@@ -360,8 +370,8 @@ export async function initDb(): Promise<void> {
         console.warn(`[Storage] PostgreSQL connection attempt ${attempt}/${maxAttempts} failed (${err?.message || err}). Retrying in 2s...`);
         await new Promise((r) => setTimeout(r, 2000));
       } else {
-        console.warn('[Storage] PostgreSQL unreachable after retries, gracefully falling back to local JSON store:', err?.message || err);
         setPostgresActive(false);
+        throw new Error(`PostgreSQL nie działa po ${maxAttempts} próbach: ${err?.message || err}`);
       }
     }
   }
