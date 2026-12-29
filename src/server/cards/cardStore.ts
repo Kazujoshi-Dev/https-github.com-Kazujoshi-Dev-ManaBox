@@ -512,6 +512,10 @@ export async function syncCardsFromScryfall(force = false): Promise<void> {
   }
 }
 
+let dataVersion = 0;
+/** Rośnie po każdym wczytaniu kart (start, synchronizacja); 0 = baza kart jeszcze pusta. */
+export const cardDataVersion = () => dataVersion;
+
 /** Wczytuje lekki indeks kart do pamięci. */
 export async function loadCardIndex(): Promise<void> {
   const p = pool();
@@ -546,6 +550,7 @@ export async function loadCardIndex(): Promise<void> {
     }
   }
   index = { entries, nameById, byId, bySetNumber, byName, names: new NameIndex(byName.keys()) };
+  if (entries.length) dataVersion++;
   console.log(`[Karty] Indeks w pamięci: ${entries.length} wydań, ${index.names.size} nazw.`);
 }
 

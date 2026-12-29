@@ -134,4 +134,6 @@ export const en_server: Record<string, string> = {
   "Brak bazy danych.": "No database.",
   "Lokalna baza kart lub indeks obrazów nie jest jeszcze gotowy.": "The local card database or image index is not ready yet.",
   "Ocena już trwa.": "An evaluation is already running.",
+  "Nie udało się pobrać kart z wybranych dodatków.": "Could not load cards from the selected sets.",
+  "Baza kart jeszcze się wczytuje. Spróbuj za kilka minut albo wybierz mniej dodatków.": "The card database is still loading. Try again in a few minutes or choose fewer sets.",
 };

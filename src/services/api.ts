@@ -1,4 +1,4 @@
-import { CommunityDeckSummary, AdminUser, AdminStats, AdminAuditEntry, AdminActivityStats, SaleFolder, AuthUser, AppSettings, Catalog, CollectionItem, DeckItem, ScryfallCard, WishlistItem, SpellbookFindCombosResponse, SpellbookVariant, RegisteredUserSummary, UserMessage, UserProfile, CitySuggestion, MapCity, WishlistMatches, PriceMoversResponse } from '../types';
+import { CommunityDeckSummary, AdminUser, AdminStats, AdminAuditEntry, AdminActivityStats, SaleFolder, AuthUser, AppSettings, Catalog, CollectionItem, DeckItem, ScryfallCard, WishlistItem, SpellbookFindCombosResponse, SpellbookVariant, RegisteredUserSummary, UserMessage, UserProfile, CitySuggestion, MapCity, WishlistMatches, PriceMoversResponse, MTGSet, TopCardsResponse } from '../types';
 import { noteResponseVersion } from '../utils/appVersion';
 import { getActiveGame } from '../utils/activeGame';
 import { GAME_HEADER } from '../games';
@@ -485,6 +485,17 @@ export const profileApi = {
     ),
   searchCities: async (q: string): Promise<CitySuggestion[]> =>
     jsonOrThrow(await fetchWithAuth(`/api/geo/cities?q=${encodeURIComponent(q)}`), tk('Błąd wyszukiwania miejscowości'))
+};
+
+export const topCardsApi = {
+  /** Papierowe dodatki MTG (od najnowszego). */
+  sets: async (): Promise<MTGSet[]> => {
+    const { data } = await jsonOrThrow<{ data: MTGSet[] }>(await fetch('/api/scryfall/sets'), tk('Nie udało się pobrać listy dodatków.'));
+    if (!data?.length) throw new Error(t('Nie udało się pobrać listy dodatków.'));
+    return data;
+  },
+  get: async (sets: string[], limit: number): Promise<TopCardsResponse> =>
+    jsonOrThrow(await fetchWithAuth(`/api/cards/top?sets=${sets.join(',')}&limit=${limit}`), tk('Nie udało się pobrać kart z wybranych dodatków.'))
 };
 
 export const priceMoversApi = {

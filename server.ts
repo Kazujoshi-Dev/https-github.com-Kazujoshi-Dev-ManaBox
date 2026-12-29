@@ -17,6 +17,8 @@ import { EN, EN_PATTERNS } from './src/i18n/en';
 const translateToEnglish = (message: string) => translateWith(EN, EN_PATTERNS, message);
 import { getCommanderRecommendations } from './src/server/edhrec';
 import * as cards from './src/server/cards/cardStore';
+import { getTopCards, TopCardsError, warmUpTopCards } from './src/server/cards/topCards';
+import { clampTopLimit } from './src/utils/setSelection';
 import * as hashes from './src/server/cards/hashIndex';
 import * as priceHistory from './src/server/cards/priceHistory';
 import * as lorcana from './src/server/lorcana/lorcastStore';
@@ -1313,85 +1315,6 @@ app.get('/api/scryfall/sets', async (req, res) => {
       });
 
     res.json({ data: filteredSets });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// 7. Scryfall Top 5 Cards by Rarity for a Set
-app.get('/api/scryfall/set-top/:setCode', async (req, res) => {
-  try {
-    const setCode = req.params.setCode.toLowerCase();
-    
-    // Get set details
-    let setInfo: any = null;
-    try {
-      setInfo = await fetchScryfall(`/sets/${setCode}`);
-    } catch (_) {}
-
-    // Fetch cards for set ordered by Cardmarket EUR price
-    const searchData = await fetchScryfall(`/cards/search?q=set:${setCode}+unique:cards&order=eur&dir=desc`);
-    const cards: any[] = (searchData && Array.isArray(searchData.data)) ? searchData.data : [];
-
-    const rarities = ['mythic', 'rare', 'uncommon', 'common'];
-    const topByRarity: Record<string, any[]> = {
-      mythic: [],
-      rare: [],
-      uncommon: [],
-      common: []
-    };
-
-    cards.forEach(card => {
-      const r = card.rarity;
-      if (topByRarity[r]) {
-        topByRarity[r].push(card);
-      }
-    });
-
-    for (const r of rarities) {
-      topByRarity[r].sort((a, b) => {
-        const priceA = parseFloat(a.prices?.eur || a.prices?.eur_foil || '0');
-        const priceB = parseFloat(b.prices?.eur || b.prices?.eur_foil || '0');
-        return priceB - priceA;
-      });
-
-      // If fewer than 5 items, fetch specific rarity
-      if (topByRarity[r].length < 5) {
-        try {
-          const raritySearch = await fetchScryfall(`/cards/search?q=set:${setCode}+r:${r}&order=eur&dir=desc`);
-          if (raritySearch && Array.isArray(raritySearch.data)) {
-            const existingIds = new Set(topByRarity[r].map(c => c.id));
-            raritySearch.data.forEach((c: any) => {
-              if (!existingIds.has(c.id)) {
-                topByRarity[r].push(c);
-                existingIds.add(c.id);
-              }
-            });
-            topByRarity[r].sort((a, b) => {
-              const priceA = parseFloat(a.prices?.eur || a.prices?.eur_foil || '0');
-              const priceB = parseFloat(b.prices?.eur || b.prices?.eur_foil || '0');
-              return priceB - priceA;
-            });
-          }
-        } catch (_) {}
-      }
-
-      topByRarity[r] = topByRarity[r].slice(0, 5);
-    }
-
-    res.json({
-      set: setInfo ? {
-        id: setInfo.id,
-        code: setInfo.code,
-        name: setInfo.name,
-        released_at: setInfo.released_at,
-        set_type: setInfo.set_type,
-        card_count: setInfo.card_count,
-        icon_svg_uri: setInfo.icon_svg_uri,
-        scryfall_uri: setInfo.scryfall_uri
-      } : { code: setCode, name: setCode.toUpperCase() },
-      topCards: topByRarity
-    });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -2947,6 +2870,32 @@ const priceMoversLimiter = rateLimit({ name: 'price-movers', windowMs: 60_000, m
 const PRICE_MOVER_DAYS = [1, 7, 30, 90];
 /** Pola karty potrzebne w zakładce i w oknie szczegółów (bez dużych, zbędnych tu danych). */
 const MOVER_CARD_DROP = ['legalities', 'related_uris', 'multiverse_ids', 'mtgo_id', 'mtgo_foil_id', 'arena_id', 'tcgplayer_id', 'all_parts', 'preview'];
+
+// --- TOP Z DODATKU: najdroższe karty każdej rzadkości z wybranych dodatków ---
+const topCardsLimiter = rateLimit({ name: 'top-cards', windowMs: 60_000, max: 60, key: userKey });
+const TOP_SETS_MAX = 1500; // z zapasem: dziś Scryfall ma ok. 1000 papierowych dodatków
+app.get('/api/cards/top', authMiddleware, topCardsLimiter, async (req, res) => {
+  try {
+    const sets = [...new Set(String(req.query.sets || '').toLowerCase().split(',').filter(Boolean))];
+    if (!sets.length || sets.length > TOP_SETS_MAX || !sets.every((s) => /^[a-z0-9_]{2,10}$/.test(s))) {
+      return res.status(400).json({ error: 'Nieprawidłowy kod dodatku' });
+    }
+    const result = await getTopCards(sets, clampTopLimit(req.query.limit), fetchScryfall);
+    for (const list of Object.values(result.topCards)) {
+      list.forEach((card, i) => {
+        // Kopia: karty ze Scryfall pochodzą ze wspólnej pamięci podręcznej
+        const slim = { ...card };
+        for (const k of MOVER_CARD_DROP) delete slim[k];
+        list[i] = slim;
+      });
+    }
+    res.json(result);
+  } catch (err: any) {
+    if (err instanceof TopCardsError) return res.status(503).json({ error: err.message });
+    sendServerError(res, err, '/api/cards/top', 'Nie udało się pobrać kart z wybranych dodatków.');
+  }
+});
+
 app.get('/api/price-movers', authMiddleware, priceMoversLimiter, async (req, res) => {
   try {
     const format = String(req.query.format || 'modern') as priceHistory.PriceAlertFormat;
@@ -3872,7 +3821,7 @@ async function startServer() {
   // Próbki skanera do oceny rozpoznawania (panel admina).
   scanSamples.startScanSamples().catch((err) => console.warn('[Próbki skanera] Start nieudany:', err?.message || err));
   // Lokalna baza kart dla skanera (import w tle, nie blokuje startu).
-  cards.startCardDb().catch((err) => console.warn('[Karty] Start nieudany:', err?.message || err));
+  cards.startCardDb().then(warmUpTopCards).catch((err) => console.warn('[Karty] Start nieudany:', err?.message || err));
   // Historia cen kart (alerty cenowe): migawki po synchronizacji i jednorazowy import z MTGJSON.
   priceHistory.startPriceHistory().catch((err) => console.warn('[Ceny] Start nieudany:', err?.message || err));
   // Disney Lorcana: lokalna baza kart z API Lorcast (synchronizacja raz na dobę)

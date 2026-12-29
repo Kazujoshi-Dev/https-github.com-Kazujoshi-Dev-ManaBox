@@ -110,14 +110,11 @@ export interface MTGSet {
   scryfall_uri?: string;
 }
 
-export interface SetTopCardsResponse {
-  set: MTGSet;
-  topCards: {
-    mythic: ScryfallCard[];
-    rare: ScryfallCard[];
-    uncommon: ScryfallCard[];
-    common: ScryfallCard[];
-  };
+/** Najdroższe karty każdej rzadkości z wybranych dodatków (zakładka „Top z dodatku”). */
+export interface TopCardsResponse {
+  topCards: Record<'mythic' | 'rare' | 'uncommon' | 'common' | 'special', ScryfallCard[]>;
+  /** Części dodatków nie udało się pobrać. */
+  incomplete: boolean;
 }
 
 export type CardCondition = 'NM' | 'EX' | 'GD' | 'LP' | 'PL';

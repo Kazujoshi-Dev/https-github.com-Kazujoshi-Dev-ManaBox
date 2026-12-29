@@ -1,28 +1,29 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, Check, ChevronDown, ExternalLink, Info, Loader2, X } from 'lucide-react';
+import { AppSettings, MTGSet, ScryfallCard, TopCardsResponse } from '../types';
+import { topCardsApi } from '../services/api';
+import { formatCurrency } from '../utils/formatters';
+import {
+  MAX_TOP_LIMIT,
+  SET_KINDS,
+  TOP_LIMITS,
+  TOP_RARITIES,
+  clampTopLimit,
+  kindOf,
+  normalizeSelection,
+  recentMainSets,
+  recentRange,
+  selectedSets,
+  setsInRange,
+  type SetKind,
+  type SetSelection,
+  type TopRarity
+} from '../utils/setSelection';
+import { locale, plural, tk, useT } from '../i18n';
 import { PageHeader } from './ui/PageHeader';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { ScryfallCard, AppSettings, MTGSet, SetTopCardsResponse } from '../types';
-import { formatCurrency, getCardImageUri, handleCardImageError, getCardEdhrecRank, getCardmarketUrl } from '../utils/formatters';
-import { ManaSymbol } from './ManaSymbol';
-import { EdhrecBadge } from './EdhrecBadge';
-import { 
-  Trophy, 
-  Search, 
-  Sparkles, 
-  ExternalLink, 
-  Plus, 
-  FolderHeart, 
-  Eye, 
-  ChevronDown, 
-  Layers, 
-  Calendar, 
-  Check, 
-  AlertCircle, 
-  Coins, 
-  ArrowUpDown,
-  Flame,
-  Info
-} from 'lucide-react';
-import { useT, plural } from '../i18n';
+import { SetIcon } from './set-top/SetIcon';
+import { SetPicker } from './set-top/SetPicker';
+import { TopCardsTable } from './set-top/TopCardsTable';
 
 interface SetTopCardsProps {
   settings: AppSettings;
@@ -31,798 +32,450 @@ interface SetTopCardsProps {
   onAddToWishlist?: (card: ScryfallCard) => void;
 }
 
-// Popular sets for quick pick chips
-const POPULAR_SETS = [
-  { code: 'blb', name: 'Bloomburrow' },
-  { code: 'mh3', name: 'Modern Horizons 3' },
-  { code: 'fdn', name: 'Foundations' },
-  { code: 'dsk', name: 'Duskmourn' },
-  { code: 'otj', name: 'Outlaws of Thunder Junction' },
-  { code: 'ltr', name: 'Tales of Middle-earth' },
-  { code: 'cmm', name: 'Commander Masters' },
-  { code: 'one', name: 'Phyrexia: All Will Be One' },
-  { code: 'neo', name: 'Kamigawa: Neon Dynasty' },
-  { code: '2x2', name: 'Double Masters 2022' },
+const STORAGE_KEY = 'mtg_set_top_selection';
+const FETCH_DELAY_MS = 250; // kilka szybkich kliknięć = jedno zapytanie
+
+const KIND_LABELS: Record<SetKind, string> = {
+  main: tk('Dodatki główne'),
+  masters: tk('Masters i specjalne'),
+  commander: 'Commander',
+  other: tk('Zestawy i inne'),
+  promo: tk('Promki'),
+  extras: tk('Tokeny i art series')
+};
+const RANGE_PRESETS: Array<{ years: number | null; label: string }> = [
+  { years: 1, label: tk('Ostatni rok') },
+  { years: 3, label: tk('Ostatnie 3 lata') },
+  { years: 10, label: tk('Ostatnie 10 lat') },
+  { years: null, label: tk('Cała historia') }
 ];
+const RARITIES: Record<TopRarity, { label: string; dot: string }> = {
+  mythic: { label: 'Mythic', dot: 'bg-orange-500' },
+  rare: { label: 'Rare', dot: 'bg-amber-400' },
+  uncommon: { label: 'Uncommon', dot: 'bg-slate-300' },
+  common: { label: 'Common', dot: 'bg-stone-500' },
+  special: { label: 'Special', dot: 'bg-violet-400' }
+};
+/** Szybki wybór: na telefonie jeden przewijany rząd, żeby wyniki były bliżej. */
+const QUICK_ROW = 'flex gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap';
 
-export const SetTopCards: React.FC<SetTopCardsProps> = ({
-  settings,
-  onSelectCard,
-  onAddToCollection,
-  onAddToWishlist,
-}) => {
+type View = 'split' | 'overall' | TopRarity;
+
+/** Pole własnej liczby jest puste, gdy wybrano gotową wartość obok. */
+const draftOf = (limit: number) => (TOP_LIMITS.includes(limit) ? '' : String(limit));
+const priceOf = (c: ScryfallCard) => Number(c.prices?.eur || c.prices?.eur_foil) || 0;
+const setsCount = (n: number) => plural(n, ['{n} dodatek', '{n} dodatki', '{n} dodatków'], ['{n} set', '{n} sets']);
+
+function readSaved(): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+/** Przycisk opcji: `solid` dla jednego wyboru z kilku, bez niego dla opcji włączanych niezależnie. */
+const Chip: React.FC<{ active: boolean; solid?: boolean; onClick: () => void; children: React.ReactNode; title?: string }> = ({ active, solid, onClick, children, title }) => (
+  <button
+    type="button"
+    aria-pressed={active}
+    onClick={onClick}
+    title={title}
+    className={`min-h-9 px-3 rounded-xl border text-sm font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+      active
+        ? solid
+          ? 'bg-amber-500 text-stone-950 border-amber-400'
+          : 'bg-amber-500/10 text-amber-200 border-amber-500/40'
+        : 'bg-stone-900 border-stone-700/80 text-stone-300 hover:border-stone-600 hover:text-stone-100'
+    }`}
+  >
+    {children}
+  </button>
+);
+
+export const SetTopCards: React.FC<SetTopCardsProps> = ({ settings, onSelectCard, onAddToCollection, onAddToWishlist }) => {
   const t = useT();
+  const today = useMemo(() => new Date().toLocaleDateString('sv-SE'), []);
   const [sets, setSets] = useState<MTGSet[]>([]);
-  const [isLoadingSets, setIsLoadingSets] = useState<boolean>(true);
-  const [selectedSetCode, setSelectedSetCode] = useState<string>('blb');
-  const [activeRarityFilter, setActiveRarityFilter] = useState<'all' | 'mythic' | 'rare' | 'uncommon' | 'common'>('all');
-  
-  // Search input for filtering sets
-  const [setSearchTerm, setSetSearchTerm] = useState<string>('');
-  const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [setsError, setSetsError] = useState(false);
+  const [selection, setSelection] = useState<SetSelection | null>(null);
+  const [view, setView] = useState<View>('split');
+  const [showRangeList, setShowRangeList] = useState(false);
+  const [limitDraft, setLimitDraft] = useState('');
+  const [result, setResult] = useState<{ key: string; limit: number; data: TopCardsResponse } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  // Top cards data
-  const [setData, setSetData] = useState<SetTopCardsResponse | null>(null);
-  const [isLoadingTopCards, setIsLoadingTopCards] = useState<boolean>(false);
-  const [topCardsError, setTopCardsError] = useState<string | null>(null);
-
-  // Quick action feedback
-  const [actionFeedback, setActionFeedback] = useState<{ id: string; type: 'col' | 'wish' } | null>(null);
-
-  // 1. Fetch available sets on mount
   useEffect(() => {
-    async function loadSets() {
-      try {
-        setIsLoadingSets(true);
-        const res = await fetch('/api/scryfall/sets');
-        if (res.ok) {
-          const data = await res.json();
-          if (data.data && Array.isArray(data.data)) {
-            setSets(data.data);
-          }
-        }
-      } catch (err) {
-        console.error('Error fetching sets:', err);
-      } finally {
-        setIsLoadingSets(false);
-      }
-    }
-    loadSets();
-  }, []);
-
-  // Close dropdown when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsDropdownOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  // 2. Fetch top cards whenever selectedSetCode changes
-  useEffect(() => {
-    if (!selectedSetCode) return;
-
-    let isCancelled = false;
-    async function fetchTopCards() {
-      try {
-        setIsLoadingTopCards(true);
-        setTopCardsError(null);
-        const res = await fetch(`/api/scryfall/set-top/${selectedSetCode.toLowerCase()}`);
-        if (!res.ok) {
-          throw new Error(t('Nie udało się pobrać kart z tego dodatku'));
-        }
-        const data = await res.json();
-        if (!isCancelled) {
-          setSetData(data);
-        }
-      } catch (err: any) {
-        if (!isCancelled) {
-          setTopCardsError(err.message || t('Wystąpił błąd podczas ładowania kart dodatku'));
-        }
-      } finally {
-        if (!isCancelled) {
-          setIsLoadingTopCards(false);
-        }
-      }
-    }
-
-    fetchTopCards();
-
+    let alive = true;
+    setSetsError(false);
+    topCardsApi
+      .sets()
+      .then((list) => {
+        if (!alive) return;
+        const initial = normalizeSelection(readSaved(), list, today);
+        setSets(list);
+        setSelection(initial);
+        setLimitDraft(draftOf(initial.limit));
+      })
+      .catch(() => alive && setSetsError(true));
     return () => {
-      isCancelled = true;
+      alive = false;
     };
-  }, [selectedSetCode]);
+  }, [reloadKey, today]);
 
-  // Filtered sets for dropdown
-  const filteredSets = useMemo(() => {
-    if (!setSearchTerm.trim()) {
-      return sets.slice(0, 80);
-    }
-    const term = setSearchTerm.toLowerCase().trim();
-    return sets
-      .filter(s => s.name.toLowerCase().includes(term) || s.code.toLowerCase().includes(term))
-      .slice(0, 80);
-  }, [sets, setSearchTerm]);
-
-  // Selected set object
-  const currentSet = useMemo(() => {
-    return sets.find(s => s.code.toLowerCase() === selectedSetCode.toLowerCase()) || setData?.set;
-  }, [sets, selectedSetCode, setData]);
-
-  // Helper to convert Cardmarket EUR price to PLN
-  const eurToPln = (eurVal: string | null | undefined): number | null => {
-    if (!eurVal) return null;
-    const num = parseFloat(eurVal);
-    if (isNaN(num)) return null;
-    return num * (settings.eurToPlnRate || 4.31);
-  };
-
-  // Helper to format PLN with EUR subtitle
-  const formatMcmPln = (eurVal: string | null | undefined) => {
-    const plnValue = eurToPln(eurVal);
-    if (plnValue === null) {
-      return {
-        formattedPln: '—',
-        originalEur: ''
-      };
-    }
-    return {
-      formattedPln: formatCurrency(plnValue, 'PLN'),
-      originalEur: `€${parseFloat(eurVal!).toFixed(2)}`
-    };
-  };
-
-  // Compute set summary metrics
-  const setMetrics = useMemo(() => {
-    if (!setData?.topCards) return null;
-
-    const allCards = [
-      ...(setData.topCards.mythic || []),
-      ...(setData.topCards.rare || []),
-      ...(setData.topCards.uncommon || []),
-      ...(setData.topCards.common || []),
-    ];
-
-    if (allCards.length === 0) return null;
-
-    // Find top card of the entire set
-    let topCard: ScryfallCard | null = null;
-    let maxPrice = -1;
-
-    allCards.forEach(c => {
-      const price = parseFloat(c.prices?.eur || c.prices?.eur_foil || '0');
-      if (price > maxPrice) {
-        maxPrice = price;
-        topCard = c;
+  const update = (patch: Partial<SetSelection>) => {
+    if (patch.limit) setLimitDraft(draftOf(patch.limit));
+    setSelection((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        /* brak dostępu do localStorage: wybór działa do odświeżenia strony */
       }
+      return next;
     });
-
-    // Sum of top 5 mythics
-    const mythicSumPln = (setData.topCards.mythic || []).reduce((acc, c) => {
-      const p = eurToPln(c.prices?.eur || c.prices?.eur_foil);
-      return acc + (p || 0);
-    }, 0);
-
-    // Sum of top 5 rares
-    const rareSumPln = (setData.topCards.rare || []).reduce((acc, c) => {
-      const p = eurToPln(c.prices?.eur || c.prices?.eur_foil);
-      return acc + (p || 0);
-    }, 0);
-
-    return {
-      topCard,
-      topCardPricePln: eurToPln(topCard?.prices?.eur || topCard?.prices?.eur_foil),
-      mythicSumPln,
-      rareSumPln,
-    };
-  }, [setData, settings.eurToPlnRate]);
-
-  const handleQuickAdd = (card: ScryfallCard, type: 'col' | 'wish') => {
-    if (type === 'col' && onAddToCollection) {
-      onAddToCollection(card);
-    } else if (type === 'wish' && onAddToWishlist) {
-      onAddToWishlist(card);
-    }
-    setActionFeedback({ id: card.id, type });
-    setTimeout(() => setActionFeedback(null), 1800);
   };
+  const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
-  const rarityConfigs = [
-    {
-      key: 'mythic',
-      label: 'Mythic Rare',
-      shortLabel: 'Mythic',
-      color: 'border-orange-500/40 text-orange-400 bg-orange-500/10',
-      badge: 'bg-orange-500/20 text-orange-300 border-orange-500/40',
-      iconColor: 'text-orange-400',
-    },
-    {
-      key: 'rare',
-      label: 'Rare',
-      shortLabel: 'Rare',
-      color: 'border-amber-400/40 text-amber-300 bg-amber-400/10',
-      badge: 'bg-amber-400/20 text-amber-300 border-amber-400/40',
-      iconColor: 'text-amber-400',
-    },
-    {
-      key: 'uncommon',
-      label: 'Uncommon',
-      shortLabel: 'Uncommon',
-      color: 'border-cyan-400/40 text-cyan-300 bg-cyan-400/10',
-      badge: 'bg-cyan-400/20 text-cyan-300 border-cyan-400/40',
-      iconColor: 'text-cyan-400',
-    },
-    {
-      key: 'common',
-      label: 'Common',
-      shortLabel: 'Common',
-      color: 'border-stone-500/40 text-stone-300 bg-stone-500/10',
-      badge: 'bg-stone-700/60 text-stone-300 border-stone-600',
-      iconColor: 'text-stone-400',
-    },
-  ];
+  const setsByCode = useMemo(() => new Map(sets.map((s) => [s.code, s])), [sets]);
+  const recent = useMemo(() => recentMainSets(sets, today, 8), [sets, today]);
+  const chosen = useMemo(() => (selection ? selectedSets(sets, selection) : []), [sets, selection]);
+  const inRange = useMemo(() => (selection?.mode === 'range' ? setsInRange(sets, selection.from, selection.to, SET_KINDS) : []), [sets, selection]);
+  const rangeList = inRange.filter((s) => selection?.kinds.includes(kindOf(s)));
+  const limit = selection?.limit || 5;
+  const key = chosen.map((s) => s.code).join(',');
+
+  // Mniejszą liczbę kart pokazujemy z już pobranych danych
+  const fresh = Boolean(result && result.key === key && result.limit >= limit);
+  useEffect(() => {
+    if (!key || fresh) {
+      setError(null);
+      return;
+    }
+    let alive = true;
+    setError(null);
+    const timer = window.setTimeout(() => {
+      topCardsApi
+        .get(key.split(','), limit)
+        .then((data) => alive && setResult({ key, limit, data }))
+        .catch((err) => alive && setError(err?.message || t('Nie udało się pobrać kart z wybranych dodatków.')));
+    }, FETCH_DELAY_MS);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [key, limit, fresh, reloadKey]);
+
+  const loading = Boolean(key) && !fresh && !error;
+  const lists = useMemo(() => {
+    const out = {} as Record<TopRarity, ScryfallCard[]>;
+    for (const r of TOP_RARITIES) out[r] = (result?.data.topCards[r] || []).slice(0, limit);
+    return out;
+  }, [result, limit]);
+  const overall = useMemo(() => TOP_RARITIES.flatMap((r) => lists[r]).sort((a, b) => priceOf(b) - priceOf(a)).slice(0, limit), [lists, limit]);
+  // Special mają tylko nieliczne dodatki, więc bez takich kart nie pokazujemy tej rzadkości
+  const rarities = TOP_RARITIES.filter((r) => r !== 'special' || lists.special.length > 0);
+  const activeView: View = view === 'special' && lists.special.length === 0 ? 'split' : view;
+
+  if (setsError || !selection) {
+    return (
+      <div className="space-y-6 pb-12">
+        <PageHeader title={t('Top z dodatku')} />
+        {setsError ? (
+          <div className="bg-stone-900 border border-stone-800 rounded-2xl p-10 text-center space-y-4">
+            <p className="text-sm text-stone-300">{t('Nie udało się pobrać listy dodatków.')}</p>
+            <button type="button" className="btn btn-secondary" onClick={() => setReloadKey((k) => k + 1)}>{t('Spróbuj ponownie')}</button>
+          </div>
+        ) : (
+          <div className="flex justify-center py-20" role="status" aria-label={t('Ładowanie...')}><Loader2 className="w-8 h-8 text-amber-400 animate-spin" /></div>
+        )}
+      </div>
+    );
+  }
+
+  const isRange = selection.mode === 'range';
+  const setEnd = (end: 'from' | 'to', code: string) => {
+    const next = { from: selection.from, to: selection.to, [end]: code };
+    const date = (c: string) => setsByCode.get(c)?.released_at || '';
+    // Odwrotna kolejność: zamieniamy końce miejscami, żeby pola zawsze czytało się od starszego
+    update(date(next.from) > date(next.to) ? { from: next.to, to: next.from, excluded: [] } : { ...next, excluded: [] });
+  };
+  const monthOf = (s?: MTGSet) => (s?.released_at ? new Date(`${s.released_at}T12:00:00`).toLocaleDateString(locale(), { month: 'long', year: 'numeric' }) : '');
+  const single = chosen.length === 1 ? chosen[0] : null;
+  const sum = (r: TopRarity) => lists[r].reduce((acc, c) => acc + priceOf(c), 0) * settings.eurToPlnRate;
+  const table = (cards: ScryfallCard[], showRarity = false) => (
+    <TopCardsTable
+      cards={cards}
+      setsByCode={setsByCode}
+      showSet={!single}
+      showRarity={showRarity}
+      eurToPln={settings.eurToPlnRate}
+      onSelectCard={onSelectCard}
+      onAddToCollection={onAddToCollection}
+      onAddToWishlist={onAddToWishlist}
+    />
+  );
 
   return (
-    <div className="space-y-6 animate-fadeIn pb-12">
-      {/* Header & Controls Panel */}
-      <div>
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <PageHeader
-            title={t('Top z dodatku')}
-            description={t('Pięć najdroższych kart każdej rzadkości w wybranym dodatku, według Cardmarket Trend w złotówkach.')}
-          />
+    <div className="space-y-6 pb-12">
+      <PageHeader
+        title={t('Top z dodatku')}
+        description={t('Najdroższe karty każdej rzadkości z wybranych dodatków, według Cardmarket Trend. Każda karta liczy się w dodatku raz, w zwykłym wydaniu.')}
+        meta={<span className="tabular-nums">1 EUR = {settings.eurToPlnRate.toFixed(2)} PLN (NBP)</span>}
+      />
 
-          {/* Currency / NBP rate reminder badge */}
-          <p className="text-sm text-stone-400 tabular-nums shrink-0">
-            1 EUR = <span className="text-stone-100 font-medium">{settings.eurToPlnRate.toFixed(2)} PLN</span> (NBP)
-          </p>
-        </div>
-
-        {/* Set Selection Bar */}
-        <div className="mt-5 pt-4 border-t border-stone-800/80 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          
-          {/* Search / Select Set Dropdown */}
-          <div className="md:col-span-7 relative" ref={dropdownRef}>
-            <label className="block text-[11px] font-semibold text-stone-400 mb-1.5 flex items-center gap-1.5">
-              <Search className="w-3.5 h-3.5 text-amber-400" />
-              <span>{t('Wybierz lub wyszukaj dodatek MTG:')}</span>
-            </label>
-
-            <div className="relative">
-              <input
-                type="text"
-                value={setSearchTerm}
-                onChange={(e) => {
-                  setSetSearchTerm(e.target.value);
-                  setIsDropdownOpen(true);
-                }}
-                onFocus={() => setIsDropdownOpen(true)}
-                placeholder={currentSet ? `${currentSet.name} (${currentSet.code.toUpperCase()})` : t('Wpisz nazwę lub kod dodatku (np. Bloomburrow, blb, mh3)...')}
-                className="w-full bg-stone-950 border border-stone-700/80 hover:border-amber-500/50 focus:border-amber-500 text-stone-100 placeholder-stone-500 text-sm rounded-xl px-4 py-2.5 pr-10 focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all"
-              />
-              <button
-                type="button"
-                onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-200 p-1"
-              >
-                <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isDropdownOpen ? 'rotate-180 text-amber-400' : ''}`} />
-              </button>
-            </div>
-
-            {/* Dropdown Menu */}
-            {isDropdownOpen && (
-              <div className="absolute left-0 right-0 mt-1.5 max-h-72 bg-stone-900 border border-stone-700 rounded-xl shadow-2xl overflow-y-auto z-40 divide-y divide-stone-800">
-                {isLoadingSets ? (
-                  <div className="p-4 text-center text-xs text-stone-400">
-                    {t('Ładowanie listy dodatków ze Scryfall...')}
-                  </div>
-                ) : filteredSets.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-stone-400">
-                    {t('Nie znaleziono dodatku pasującego do "{term}"', { term: setSearchTerm })}
-                  </div>
-                ) : (
-                  filteredSets.map(s => {
-                    const isSelected = s.code.toLowerCase() === selectedSetCode.toLowerCase();
-                    return (
-                      <button
-                        key={s.id || s.code}
-                        type="button"
-                        onClick={() => {
-                          setSelectedSetCode(s.code);
-                          setSetSearchTerm('');
-                          setIsDropdownOpen(false);
-                        }}
-                        className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between text-xs hover:bg-stone-800/80 transition-colors ${
-                          isSelected ? 'bg-amber-500/10 text-amber-300 font-semibold' : 'text-stone-200'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {s.icon_svg_uri ? (
-                            <img
-                              src={s.icon_svg_uri}
-                              alt={s.code}
-                              className="w-4 h-4 object-contain invert opacity-80 shrink-0"
-                            />
-                          ) : (
-                            <Layers className="w-4 h-4 text-stone-500 shrink-0" />
-                          )}
-                          <div className="truncate">
-                            <span className="font-medium text-stone-100">{s.name}</span>
-                            <span className="ml-2 tabular-nums text-[11px] text-amber-400/90 px-1.5 py-0.5 rounded bg-stone-800 border border-stone-700">
-                              {s.code.toUpperCase()}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-3 text-stone-400 text-[11px] shrink-0 tabular-nums ml-2">
-                          <span>{s.released_at ? s.released_at.substring(0, 4) : ''}</span>
-                          <span>• {plural(s.card_count, ['{n} karta', '{n} karty', '{n} kart'], ['{n} card', '{n} cards'])}</span>
-                          {isSelected && <Check className="w-4 h-4 text-amber-400 ml-1" />}
-                        </div>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Native Select fallback for quick accessibility */}
-          <div className="md:col-span-5">
-            <label className="block text-[11px] font-semibold text-stone-400 mb-1.5">
-              {t('Szybka lista dodatków:')}
-            </label>
-            <select
-              value={selectedSetCode}
-              onChange={(e) => setSelectedSetCode(e.target.value)}
-              className="w-full bg-stone-950 border border-stone-700/80 text-stone-200 text-sm rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-amber-500 transition-colors"
-            >
-              {sets.slice(0, 150).map(s => (
-                <option key={s.code} value={s.code}>
-                  {s.name} ({s.code.toUpperCase()}), {s.released_at ? s.released_at.substring(0, 4) : ''}
-                </option>
+      {/* Wybór dodatków i liczby kart */}
+      <section aria-label={t('Wybór dodatków')} className="bg-stone-900 border border-stone-800 rounded-2xl p-4 sm:p-5 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+          <div>
+            <p id="set-top-mode" className="text-xs font-medium text-stone-400 mb-1.5">{t('Dodatki')}</p>
+            <div role="group" aria-labelledby="set-top-mode" className="grid grid-cols-2 sm:inline-grid p-1 rounded-xl bg-stone-950 border border-stone-800">
+              {([['picked', t('Wybrane')], ['range', t('Zakres od-do')]] as const).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={selection.mode === mode}
+                  onClick={() => update({ mode })}
+                  className={`h-9 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${selection.mode === mode ? 'bg-stone-800 text-stone-50' : 'text-stone-400 hover:text-stone-200'}`}
+                >
+                  {label}
+                </button>
               ))}
-            </select>
+            </div>
           </div>
-
+          <div>
+            <p id="set-top-limit" className="text-xs font-medium text-stone-400 mb-1.5">{t('Ile kart każdej rzadkości')}</p>
+            <div role="group" aria-labelledby="set-top-limit" className="flex flex-wrap items-center gap-1.5">
+              {TOP_LIMITS.map((n) => (
+                <Chip key={n} solid active={limit === n} onClick={() => update({ limit: n })}><span className="tabular-nums">{n}</span></Chip>
+              ))}
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={MAX_TOP_LIMIT}
+                value={limitDraft}
+                placeholder={t('Inna')}
+                aria-label={t('Własna liczba kart, od 1 do {max}', { max: MAX_TOP_LIMIT })}
+                title={t('Własna liczba kart, od 1 do {max}', { max: MAX_TOP_LIMIT })}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isInteger(n) && n >= 1 && n <= MAX_TOP_LIMIT) update({ limit: n });
+                  // Po update: w trakcie pisania pole pokazuje wpisaną wartość, także 5 czy 10
+                  setLimitDraft(e.target.value);
+                }}
+                onBlur={() => update({ limit: clampTopLimit(limitDraft, limit) })}
+                className="w-[4.5rem] h-9 px-2 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none rounded-xl bg-stone-950 border border-stone-700 text-sm text-stone-100 placeholder-stone-500 tabular-nums focus:outline-none focus:border-amber-500"
+              />
+            </div>
+          </div>
         </div>
 
-        {/* Quick Popular Sets Pills */}
-        <div className="mt-3 flex items-center gap-1.5 flex-wrap pt-2">
-          <span className="text-[11px] text-stone-400 font-semibold mr-1 flex items-center gap-1">
-            <Flame className="w-3.5 h-3.5 text-amber-400" />
-            {t('Popularne dodatki:')}
-          </span>
-          {POPULAR_SETS.map(p => {
-            const isSelected = p.code.toLowerCase() === selectedSetCode.toLowerCase();
-            return (
-              <button
-                key={p.code}
-                onClick={() => setSelectedSetCode(p.code)}
-                className={`text-xs px-2.5 py-1 rounded-lg font-medium transition-all ${
-                  isSelected
-                    ? 'bg-amber-500 text-stone-950 font-bold shadow-sm'
-                    : 'bg-stone-800 text-stone-300 hover:bg-stone-700 hover:text-stone-100 border border-stone-700'
-                }`}
-              >
-                {p.name}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Selected Set Details & Statistics Bar */}
-      {currentSet && (
-        <div className="bg-stone-900 border border-stone-800 rounded-2xl p-5 shadow-lg relative overflow-hidden">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
-            {/* Set info */}
-            <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-2xl bg-stone-950 border border-amber-500/30 flex items-center justify-center p-3 shadow-inner">
-                {currentSet.icon_svg_uri ? (
-                  <img
-                    src={currentSet.icon_svg_uri}
-                    alt={currentSet.code}
-                    className="w-full h-full object-contain invert opacity-90"
-                  />
-                ) : (
-                  <Layers className="w-7 h-7 text-amber-400" />
-                )}
+        {isRange ? (
+          <>
+            <div className="space-y-3">
+              <div className="grid sm:grid-cols-2 gap-3">
+                <SetPicker label={t('Od dodatku')} sets={sets} selected={[selection.from]} onSelect={(code) => setEnd('from', code)} />
+                <SetPicker label={t('Do dodatku')} sets={sets} selected={[selection.to]} onSelect={(code) => setEnd('to', code)} />
               </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-xl font-bold text-stone-100">{currentSet.name}</h3>
-                  <span className="tabular-nums text-xs px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
-                    {currentSet.code.toUpperCase()}
-                  </span>
-                  {currentSet.set_type && (
-                    <span className="text-[11px] tabular-nums px-2 py-0.5 rounded bg-stone-800 text-stone-300 border border-stone-700">
-                      {currentSet.set_type}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-4 text-xs text-stone-400 mt-1 tabular-nums">
-                  {currentSet.released_at && (
-                    <span className="flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5 text-stone-500" />
-                      {t('Premiera:')} {currentSet.released_at}
-                    </span>
-                  )}
-                  {currentSet.card_count ? (
-                    <span className="flex items-center gap-1">
-                      <Layers className="w-3.5 h-3.5 text-stone-500" />
-                      {t('{n} kart w dodatku', { n: currentSet.card_count })}
-                    </span>
-                  ) : null}
-                  {currentSet.scryfall_uri && (
-                    <a
-                      href={currentSet.scryfall_uri}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-amber-400 hover:text-amber-300 underline flex items-center gap-0.5"
-                    >
-                      {t('Scryfall')}
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                </div>
+              <div className={QUICK_ROW}>
+                {RANGE_PRESETS.map((p) => {
+                  const range = recentRange(sets, today, p.years);
+                  return range && (
+                    <Chip key={p.label} active={range.from === selection.from && range.to === selection.to} onClick={() => update({ ...range, excluded: [] })}>
+                      {t(p.label)}
+                    </Chip>
+                  );
+                })}
               </div>
             </div>
-
-            {/* Quick Metrics of Set Top Cards */}
-            {setMetrics && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-stone-950/70 p-3 rounded-xl border border-stone-800/80">
-                <div>
-                  <p className="text-[11px] font-semibold text-stone-400">{t('Top 1 Karta')}</p>
-                  <p className="text-sm font-bold text-amber-400 truncate max-w-[140px]" title={setMetrics.topCard?.name}>
-                    {setMetrics.topCard?.name || '—'}
-                  </p>
-                  <p className="text-xs tabular-nums font-semibold text-stone-200">
-                    {formatCurrency(setMetrics.topCardPricePln, 'PLN')}
-                  </p>
-                </div>
-
-                <div className="border-l border-stone-800/80 pl-3">
-                  <p className="text-[11px] font-semibold text-stone-400">{t('Suma top 5 Mythic')}</p>
-                  <p className="text-sm font-bold text-orange-400 tabular-nums">
-                    {formatCurrency(setMetrics.mythicSumPln, 'PLN')}
-                  </p>
-                  <p className="text-[11px] text-stone-500">{t('Mythic')}</p>
-                </div>
-
-                <div className="border-l border-stone-800/80 pl-3 col-span-2 sm:col-span-1">
-                  <p className="text-[11px] font-semibold text-stone-400">{t('Suma top 5 Rare')}</p>
-                  <p className="text-sm font-bold text-amber-300 tabular-nums">
-                    {formatCurrency(setMetrics.rareSumPln, 'PLN')}
-                  </p>
-                  <p className="text-[11px] text-stone-500">{t('Rare')}</p>
-                </div>
+            <div>
+              <p id="set-top-kinds" className="text-xs font-medium text-stone-400 mb-1.5">{t('Uwzględnij w zakresie')}</p>
+              <div role="group" aria-labelledby="set-top-kinds" className="flex flex-wrap gap-1.5">
+                {SET_KINDS.map((k) => {
+                  const on = selection.kinds.includes(k);
+                  return (
+                    <Chip key={k} active={on} onClick={() => update({ kinds: toggle(selection.kinds, k) })}>
+                      {on && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+                      {t(KIND_LABELS[k])}
+                      <span className="text-xs opacity-70 tabular-nums">{inRange.filter((s) => kindOf(s) === k).length}</span>
+                    </Chip>
+                  );
+                })}
+              </div>
+            </div>
+            {rangeList.length > 0 && (
+              <div className="border-t border-stone-800 pt-4">
+                <button type="button" aria-expanded={showRangeList} onClick={() => setShowRangeList((v) => !v)} className="flex items-center gap-2 text-sm text-stone-300 hover:text-stone-50 cursor-pointer">
+                  <ChevronDown className={`w-4 h-4 transition-transform ${showRangeList ? 'rotate-180' : ''}`} />
+                  <span>
+                    {t('W zakresie:')} <strong className="font-semibold text-stone-50 tabular-nums">{setsCount(chosen.length)}</strong>
+                    {rangeList.length > chosen.length && <span className="text-stone-400">, {t('pominięte: {n}', { n: rangeList.length - chosen.length })}</span>}
+                  </span>
+                </button>
+                {showRangeList && (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-xs text-stone-400">{t('Kliknij dodatek, żeby go pominąć lub przywrócić.')}</p>
+                    <div className="flex flex-wrap gap-1.5 max-h-64 overflow-y-auto overscroll-contain">
+                      {rangeList.map((s) => {
+                        const off = selection.excluded.includes(s.code);
+                        return (
+                          <button
+                            key={s.code}
+                            type="button"
+                            aria-pressed={!off}
+                            onClick={() => update({ excluded: toggle(selection.excluded, s.code) })}
+                            title={`${s.code.toUpperCase()}, ${s.released_at}`}
+                            className={`min-h-9 sm:min-h-8 px-2.5 rounded-lg border text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors ${off ? 'border-stone-800 text-stone-500 line-through' : 'border-stone-700 bg-stone-950 text-stone-200 hover:border-stone-500'}`}
+                          >
+                            <SetIcon set={s} className={`w-3.5 h-3.5 ${off ? 'opacity-30' : ''}`} />
+                            {s.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
-          </div>
-        </div>
-      )}
+          </>
+        ) : (
+          <>
+            <SetPicker label={t('Dodaj dodatki do porównania')} sets={sets} selected={selection.picked} multiple onSelect={(code) => update({ picked: toggle(selection.picked, code) })} />
+            {chosen.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {chosen.map((s) => (
+                  <span key={s.code} className="h-9 pl-3 pr-1 rounded-xl border border-amber-500/40 bg-amber-500/10 text-sm text-amber-100 inline-flex items-center gap-2 max-w-full">
+                    <SetIcon set={s} />
+                    <span className="truncate">{s.name}</span>
+                    <button type="button" onClick={() => update({ picked: toggle(selection.picked, s.code) })} aria-label={t('Usuń dodatek {name}', { name: s.name })} className="p-1.5 rounded-lg text-amber-200/70 hover:text-amber-50 hover:bg-amber-500/20 cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </span>
+                ))}
+                {chosen.length > 1 && <button type="button" className="btn btn-ghost" onClick={() => update({ picked: [] })}>{t('Wyczyść')}</button>}
+              </div>
+            )}
+            <div>
+              <p id="set-top-recent" className="text-xs font-medium text-stone-400 mb-1.5">{t('Najnowsze dodatki')}</p>
+              <div role="group" aria-labelledby="set-top-recent" className={QUICK_ROW}>
+                {recent.map((s) => (
+                  <Chip key={s.code} active={selection.picked.includes(s.code)} onClick={() => update({ picked: toggle(selection.picked, s.code) })}>
+                    <SetIcon set={s} className="w-3.5 h-3.5" />
+                    {s.name}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+      </section>
 
-      {/* Rarity Tabs Navigation */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-        <button
-          onClick={() => setActiveRarityFilter('all')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all whitespace-nowrap ${
-            activeRarityFilter === 'all'
-              ? 'bg-amber-500 text-stone-950 shadow-md font-bold'
-              : 'bg-stone-900 hover:bg-stone-800 text-stone-300 border border-stone-800'
-          }`}
-        >
-          <Layers className="w-4 h-4" />
-          <span>{t('Wszystkie rzadkości (Top 20)')}</span>
-        </button>
-
-        {rarityConfigs.map(rc => {
-          const count = setData?.topCards?.[rc.key as keyof typeof setData.topCards]?.length || 0;
-          const isActive = activeRarityFilter === rc.key;
-          return (
-            <button
-              key={rc.key}
-              onClick={() => setActiveRarityFilter(rc.key as any)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all whitespace-nowrap border ${
-                isActive
-                  ? `${rc.color} border-current shadow-md font-bold`
-                  : 'bg-stone-900 hover:bg-stone-800 text-stone-300 border-stone-800'
-              }`}
-            >
-              <span>{rc.shortLabel}</span>
-              <span className={`text-[11px] px-1.5 py-0.2 rounded-full tabular-nums ${isActive ? 'bg-black/30' : 'bg-stone-800 text-stone-400'}`}>
-                {isLoadingTopCards ? '...' : count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Content Area */}
-      {isLoadingTopCards ? (
-        <div className="bg-stone-900 border border-stone-800 rounded-2xl p-12 text-center space-y-4">
-          <div className="w-12 h-12 rounded-full border-4 border-amber-500/20 border-t-amber-500 animate-spin mx-auto" />
-          <p className="text-sm font-semibold text-stone-300">
-            {t('Pobieranie aktualnych cen kart z Cardmarket dla dodatku {set}...', { set: selectedSetCode.toUpperCase() })}
-          </p>
-          <p className="text-xs text-stone-500">
-            {t('Sprawdzanie cen rynkowych Cardmarket Trend dla mitycznych, rzadkich, niepospolitych i zwykłych kart.')}
-          </p>
+      {chosen.length === 0 ? (
+        <div className="bg-stone-900 border border-stone-800 rounded-2xl p-10 text-center space-y-1.5">
+          <Info className="w-7 h-7 text-amber-400 mx-auto" />
+          <p className="text-sm font-semibold text-stone-200">{t('Wybierz co najmniej jeden dodatek')}</p>
+          <p className="text-sm text-stone-400">{isRange ? t('Włącz któryś rodzaj dodatków albo zmień zakres.') : t('Wyszukaj dodatek po nazwie, kodzie lub roku albo kliknij jeden z najnowszych.')}</p>
         </div>
-      ) : topCardsError ? (
-        <div className="bg-stone-900 border border-rose-900/50 rounded-2xl p-8 text-center space-y-3">
-          <AlertCircle className="w-10 h-10 text-rose-400 mx-auto" />
-          <p className="text-sm font-semibold text-rose-300">{topCardsError}</p>
-          <button
-            onClick={() => setSelectedSetCode(selectedSetCode)}
-            className="px-4 py-2 bg-stone-800 hover:bg-stone-700 text-stone-200 rounded-xl text-xs font-semibold transition-colors"
-          >
-            {t('Spróbuj ponownie')}
-          </button>
+      ) : error ? (
+        <div className="bg-stone-900 border border-rose-900/50 rounded-2xl p-10 text-center space-y-4">
+          <AlertCircle className="w-7 h-7 text-rose-400 mx-auto" />
+          <p className="text-sm text-stone-200">{error}</p>
+          <button type="button" className="btn btn-secondary" onClick={() => setReloadKey((k) => k + 1)}>{t('Spróbuj ponownie')}</button>
         </div>
-      ) : !setData || Object.values(setData.topCards || {}).every(arr => (arr as ScryfallCard[]).length === 0) ? (
-        <div className="bg-stone-900 border border-stone-800 rounded-2xl p-12 text-center text-stone-400 space-y-2">
-          <Info className="w-8 h-8 text-amber-400 mx-auto" />
-          <p className="text-sm font-semibold text-stone-300">{t('Brak danych cenowych dla tego dodatku')}</p>
-          <p className="text-xs">{t('Wybierz inny dodatek z listy lub wpisz inną nazwę.')}</p>
-        </div>
+      ) : !result ? (
+        <div className="flex justify-center py-20" role="status" aria-label={t('Ładowanie...')}><Loader2 className="w-8 h-8 text-amber-400 animate-spin" /></div>
       ) : (
-        <div className="space-y-8">
-          {rarityConfigs
-            .filter(rc => activeRarityFilter === 'all' || activeRarityFilter === rc.key)
-            .map(rc => {
-              const cards = setData.topCards?.[rc.key as keyof typeof setData.topCards] || [];
-              if (cards.length === 0 && activeRarityFilter !== 'all') {
-                return (
-                  <div key={rc.key} className="bg-stone-900 border border-stone-800 rounded-2xl p-6 text-center text-stone-400 text-xs">
-                    {t('Brak kart o rzadkości "{rarity}" w tym zestawie danych.', { rarity: rc.label })}
-                  </div>
-                );
-              }
-              if (cards.length === 0) return null;
-
-              return (
-                <div key={rc.key} className="bg-stone-900 border border-stone-800 rounded-2xl overflow-hidden shadow-xl">
-                  {/* Rarity Table Header */}
-                  <div className={`px-5 py-3.5 border-b border-stone-800 flex items-center justify-between ${rc.color}`}>
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-3 h-3 rounded-full bg-current" />
-                      <h4 className="font-bold text-sm ">
-                        {rc.label}
-                      </h4>
-                      <span className="text-[11px] tabular-nums px-2 py-0.5 rounded-full bg-stone-950/60 text-stone-300 border border-stone-700 font-semibold">
-                        {t('Top {n}', { n: cards.length })}
-                      </span>
-                    </div>
-
-                    <div className="text-[11px] tabular-nums text-stone-400">
-                      {t('Wycena:')} <strong className="text-stone-200">{t('MCM Trend (PLN)')}</strong>
-                    </div>
-                  </div>
-
-                  {/* Table view */}
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-stone-800/80 bg-stone-950/50 text-[11px] text-stone-400">
-                          <th className="py-3 px-4 w-12 text-center font-semibold">#</th>
-                          <th className="py-3 px-4 font-semibold">{t('Karta')}</th>
-                          <th className="py-3 px-4 font-semibold hidden md:table-cell">{t('Typ')}</th>
-                          <th className="py-3 px-4 text-right font-semibold">
-                            {t('Cena Standard')} <span className="text-amber-400 font-normal">{t('(MCM)')}</span>
-                          </th>
-                          <th className="py-3 px-4 text-right font-semibold">
-                            {t('Cena Foil')} <span className="text-amber-400 font-normal">{t('(MCM)')}</span>
-                          </th>
-                          <th className="py-3 px-4 text-center font-semibold w-36">{t('Akcje')}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-stone-800/60 text-xs">
-                        {cards.map((card, index) => {
-                          const normalPrice = formatMcmPln(card.prices?.eur);
-                          const foilPrice = formatMcmPln(card.prices?.eur_foil);
-                          const imgUri = getCardImageUri(card, 'normal');
-                          const cardmarketUrl = getCardmarketUrl(card) || `https://www.cardmarket.com/en/Magic/Products/Search?searchString=${encodeURIComponent(card.name)}`;
-
-                          // Rank medal styling
-                          let rankBadge = (
-                            <span className="w-6 h-6 rounded-full bg-stone-800 text-stone-400 flex items-center justify-center tabular-nums font-bold text-xs mx-auto">
-                              {index + 1}
-                            </span>
-                          );
-                          if (index === 0) {
-                            rankBadge = (
-                              <span className="w-6 h-6 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center justify-center tabular-nums font-bold text-xs shadow-xs mx-auto" title={t('1. miejsce')}>
-                                1
-                              </span>
-                            );
-                          } else if (index === 1) {
-                            rankBadge = (
-                              <span className="w-6 h-6 rounded-full bg-stone-300/20 text-stone-200 border border-stone-400/40 flex items-center justify-center tabular-nums font-bold text-xs mx-auto" title={t('2. miejsce')}>
-                                2
-                              </span>
-                            );
-                          } else if (index === 2) {
-                            rankBadge = (
-                              <span className="w-6 h-6 rounded-full bg-amber-700/20 text-amber-600 border border-amber-700/40 flex items-center justify-center tabular-nums font-bold text-xs mx-auto" title={t('3. miejsce')}>
-                                3
-                              </span>
-                            );
-                          }
-
-                          return (
-                            <tr
-                              key={card.id}
-                              className="hover:bg-stone-800/40 transition-colors group"
-                            >
-                              {/* Rank */}
-                              <td className="py-3 px-4 text-center">
-                                {rankBadge}
-                              </td>
-
-                              {/* Card Image & Name */}
-                              <td className="py-3 px-4">
-                                <div className="flex items-center gap-3">
-                                  {/* Thumbnail with hover zoom */}
-                                  <div
-                                    onClick={() => onSelectCard(card)}
-                                    className="w-10 h-14 rounded bg-stone-950 border border-stone-700 overflow-hidden shrink-0 cursor-pointer shadow-sm group-hover:border-amber-500/50 transition-colors"
-                                  >
-                                    <img
-                                      src={imgUri}
-                                      alt={card.name}
-                                      onError={handleCardImageError}
-                                      className="w-full h-full object-contain transition-transform duration-200"
-                                      loading="lazy"
-                                    />
-                                  </div>
-
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                      <button
-                                        onClick={() => onSelectCard(card)}
-                                        className="font-bold text-stone-100 hover:text-amber-400 transition-colors text-left truncate max-w-xs sm:max-w-sm"
-                                      >
-                                        {card.name}
-                                      </button>
-                                      {card.mana_cost && (
-                                        <ManaSymbol cost={card.mana_cost} size="sm" />
-                                      )}
-                                    </div>
-
-                                    <div className="flex items-center gap-2 mt-0.5 text-[11px] text-stone-400 tabular-nums">
-                                      <span>#{card.collector_number}</span>
-                                      <span>•</span>
-                                      <span className="capitalize">{card.rarity}</span>
-                                      {getCardEdhrecRank(card) != null && (
-                                        <EdhrecBadge rank={getCardEdhrecRank(card)} size="xs" />
-                                      )}
-                                      <span className="hidden sm:inline">•</span>
-                                      <span className="hidden sm:inline text-stone-500">{card.set_name}</span>
-                                    </div>
-                                  </div>
-                                </div>
-                              </td>
-
-                              {/* Type Line */}
-                              <td className="py-3 px-4 text-stone-400 hidden md:table-cell text-xs">
-                                <span className="line-clamp-1">{card.type_line}</span>
-                              </td>
-
-                              {/* Standard Price in PLN & EUR */}
-                              <td className="py-3 px-4 text-right">
-                                {card.prices?.eur ? (
-                                  <div>
-                                    <span className="tabular-nums font-bold text-sm text-amber-300">
-                                      {normalPrice.formattedPln}
-                                    </span>
-                                    {normalPrice.originalEur && (
-                                      <div className="text-[11px] text-stone-500 tabular-nums">
-                                        {normalPrice.originalEur}
-                                      </div>
-                                    )}
-                                  </div>
-                                ) : card.prices?.eur_foil ? (
-                                  <div>
-                                    <span className="text-[11px] tabular-nums font-medium text-amber-400/90 px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/20">
-                                      {t('Tylko Foil')}
-                                    </span>
-                                  </div>
-                                ) : (
-                                  <span className="text-stone-600 tabular-nums text-xs">—</span>
-                                )}
-                              </td>
-
-                              {/* Foil Price in PLN & EUR */}
-                              <td className="py-3 px-4 text-right">
-                                <div>
-                                  {foilPrice.formattedPln !== '—' ? (
-                                    <>
-                                      <span className="tabular-nums font-bold text-xs text-amber-400/90 flex items-center justify-end gap-1">
-                                        <Sparkles className="w-3 h-3 text-amber-400 shrink-0" />
-                                        {foilPrice.formattedPln}
-                                      </span>
-                                      {foilPrice.originalEur && (
-                                        <div className="text-[11px] text-stone-500 tabular-nums">
-                                          {foilPrice.originalEur}
-                                        </div>
-                                      )}
-                                    </>
-                                  ) : (
-                                    <span className="text-stone-600 tabular-nums text-xs">—</span>
-                                  )}
-                                </div>
-                              </td>
-
-                              {/* Actions */}
-                              <td className="py-3 px-4 text-center">
-                                <div className="flex items-center justify-center gap-1">
-                                  {/* View modal */}
-                                  <button
-                                    onClick={() => onSelectCard(card)}
-                                    title={t('Zobacz szczegóły i wykresy')}
-                                    className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-amber-400 transition-colors"
-                                  >
-                                    <Eye className="w-3.5 h-3.5" />
-                                  </button>
-
-                                  {/* Add to collection */}
-                                  {onAddToCollection && (
-                                    <button
-                                      onClick={() => handleQuickAdd(card, 'col')}
-                                      title={t('Dodaj do Mojej Kolekcji')}
-                                      className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-emerald-400 transition-colors"
-                                    >
-                                      {actionFeedback?.id === card.id && actionFeedback?.type === 'col' ? (
-                                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                      ) : (
-                                        <Plus className="w-3.5 h-3.5" />
-                                      )}
-                                    </button>
-                                  )}
-
-                                  {/* Add to wishlist */}
-                                  {onAddToWishlist && (
-                                    <button
-                                      onClick={() => handleQuickAdd(card, 'wish')}
-                                      title={t('Dodaj do Listy Życzeń')}
-                                      className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-rose-400 transition-colors"
-                                    >
-                                      {actionFeedback?.id === card.id && actionFeedback?.type === 'wish' ? (
-                                        <Check className="w-3.5 h-3.5 text-rose-400" />
-                                      ) : (
-                                        <FolderHeart className="w-3.5 h-3.5" />
-                                      )}
-                                    </button>
-                                  )}
-
-                                  {/* Cardmarket external link */}
-                                  <a
-                                    href={cardmarketUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    title={t('Otwórz ofertę na Cardmarket.com')}
-                                    className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-400 hover:text-amber-400 transition-colors"
-                                  >
-                                    <ExternalLink className="w-3.5 h-3.5" />
-                                  </a>
-                                </div>
-                              </td>
-
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+        <div className="space-y-4" aria-busy={loading}>
+          {/* Podsumowanie wyboru */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              {single && <SetIcon set={single} className="w-9 h-9" />}
+              <div className="min-w-0">
+                <h3 className="text-lg font-semibold text-stone-50 flex items-center gap-2">
+                  <span className="truncate">{single ? single.name : setsCount(chosen.length)}</span>
+                  {loading && <Loader2 className="w-4 h-4 text-amber-400 animate-spin shrink-0" aria-label={t('Ładowanie...')} />}
+                </h3>
+                <p className="text-sm text-stone-400">
+                  {single ? (
+                    <>
+                      {single.code.toUpperCase()}, {monthOf(single)}
+                      {single.scryfall_uri && (
+                        <a href={single.scryfall_uri} target="_blank" rel="noopener noreferrer" className="ml-2 text-amber-400 hover:text-amber-300 inline-flex items-center gap-1">
+                          Scryfall <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </>
+                  ) : (
+                    t('od: {from}, do: {to}', { from: monthOf(chosen[0]), to: monthOf(chosen[chosen.length - 1]) })
+                  )}
+                </p>
+              </div>
+            </div>
+            {overall.length > 0 && (
+              <dl className={`grid grid-cols-2 sm:flex gap-x-8 gap-y-3 transition-opacity ${loading ? 'opacity-50' : ''}`}>
+                <div className="col-span-2 min-w-0">
+                  <dt className="text-xs text-stone-400">{t('Najdroższa karta')}</dt>
+                  <dd className="text-sm font-semibold text-stone-50 truncate">
+                    {overall[0].name}, <span className="tabular-nums text-emerald-400">{formatCurrency(priceOf(overall[0]) * settings.eurToPlnRate, 'PLN')}</span>
+                  </dd>
                 </div>
-              );
-            })}
+                {(['mythic', 'rare'] as const).filter((r) => lists[r].length > 0).map((r) => (
+                  <div key={r}>
+                    <dt className="text-xs text-stone-400">{t('Suma top {n} {rarity}', { n: lists[r].length, rarity: RARITIES[r].label })}</dt>
+                    <dd className="text-sm font-semibold text-emerald-400 tabular-nums">{formatCurrency(sum(r), 'PLN')}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+
+          {/* Widok wyników */}
+          <div role="group" aria-label={t('Widok wyników')} className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <Chip solid active={activeView === 'split'} onClick={() => setView('split')}>{t('Według rzadkości')}</Chip>
+            <Chip solid active={activeView === 'overall'} onClick={() => setView('overall')}>{t('Łączny ranking')}</Chip>
+            <span className="w-px h-6 bg-stone-800 shrink-0 mx-1" aria-hidden="true" />
+            {rarities.map((r) => (
+              <Chip key={r} solid active={activeView === r} onClick={() => setView(r)}>
+                <span className={`w-2 h-2 rounded-full ${RARITIES[r].dot}`} aria-hidden="true" />
+                {RARITIES[r].label}
+              </Chip>
+            ))}
+          </div>
+
+          {result.data.incomplete && (
+            <p className="text-sm text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3">{t('Części dodatków nie udało się teraz pobrać ze Scryfall, więc ranking może być niepełny.')}</p>
+          )}
+
+          <div className={`space-y-4 transition-opacity ${loading ? 'opacity-50' : ''}`}>
+            {overall.length === 0 ? (
+              <div className="bg-stone-900 border border-stone-800 rounded-2xl p-10 text-center space-y-1.5">
+                <Info className="w-7 h-7 text-amber-400 mx-auto" />
+                <p className="text-sm font-semibold text-stone-200">{t('Brak cen dla wybranych dodatków')}</p>
+                <p className="text-sm text-stone-400">{t('Cardmarket nie podaje jeszcze cen tych kart. Wybierz inny dodatek.')}</p>
+              </div>
+            ) : activeView === 'overall' ? (
+              <section className="bg-stone-900 border border-stone-800 rounded-2xl overflow-hidden">
+                <h4 className="px-4 py-3 border-b border-stone-800 text-sm font-semibold text-stone-100">{t('Top {n}', { n: overall.length })}, {t('wszystkie rzadkości razem')}</h4>
+                {table(overall, true)}
+              </section>
+            ) : (
+              rarities
+                .filter((r) => activeView === 'split' || activeView === r)
+                .map((r) => (
+                  <section key={r} className="bg-stone-900 border border-stone-800 rounded-2xl overflow-hidden">
+                    <h4 className="px-4 py-3 border-b border-stone-800 text-sm font-semibold text-stone-100 flex items-center gap-2">
+                      <span className={`w-2.5 h-2.5 rounded-full ${RARITIES[r].dot}`} aria-hidden="true" />
+                      {RARITIES[r].label}
+                      <span className="text-stone-400 font-normal tabular-nums">{t('Top {n}', { n: lists[r].length })}</span>
+                    </h4>
+                    {lists[r].length > 0 ? table(lists[r]) : <p className="px-4 py-5 text-sm text-stone-400">{t('Brak kart tej rzadkości z ceną.')}</p>}
+                  </section>
+                ))
+            )}
+          </div>
         </div>
       )}
     </div>
