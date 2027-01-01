@@ -466,7 +466,8 @@ export interface EdhrecCommanderData {
   cards: EdhrecRecommendation[];
 }
 export const edhrecApi = {
-  commander: async (name: string): Promise<EdhrecCommanderData> =>
+  /** `disabled`: sugestie EDHREC są wyłączone na serwerze. */
+  commander: async (name: string): Promise<EdhrecCommanderData | { disabled: true }> =>
     jsonOrThrow(await fetchWithAuth(`/api/edhrec/commander?name=${encodeURIComponent(name)}`), tk('Nie udało się pobrać rekomendacji EDHREC.'))
 };
 

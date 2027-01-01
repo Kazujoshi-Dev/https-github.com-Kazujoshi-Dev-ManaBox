@@ -46,7 +46,7 @@ const Bar: React.FC<{ value: number; max: number }> = ({ value, max }) => (
 /** Asystent budowy talii Commander: postęp ról i kolejne karty do dodania. */
 export const DeckBuildAssistant: React.FC<DeckBuildAssistantProps> = ({ deck, collection, decks, onAddCard, onViewCardDetails, onDisable, onChangeTargets }) => {
   const t = useT();
-  const { data, error, loading } = useEdhrecCommander(deck.commander?.name || '');
+  const { data, error, loading, disabled } = useEdhrecCommander(deck.commander?.name || '');
   const collectionOnly = (deck.cardSource || 'collection') === 'collection';
   const [preferFree, setPreferFree] = useState(true);
   const [limit, setLimit] = useState(PAGE);
@@ -173,7 +173,9 @@ export const DeckBuildAssistant: React.FC<DeckBuildAssistantProps> = ({ deck, co
             <p className="text-xs text-stone-400">
               {data
                 ? t('Podpowiedzi na podstawie {n} talii z EDHREC i wolnych kart z Twojej kolekcji.', { n: data.numDecks.toLocaleString(locale()) })
-                : t('Podpowiedzi na podstawie talii z EDHREC i wolnych kart z Twojej kolekcji.')}
+                : disabled
+                  ? t('Podpowiedzi na podstawie wolnych kart z Twojej kolekcji. Sugestie z EDHREC są tymczasowo wyłączone.')
+                  : t('Podpowiedzi na podstawie talii z EDHREC i wolnych kart z Twojej kolekcji.')}
             </p>
           </div>
         </div>
@@ -246,11 +248,12 @@ export const DeckBuildAssistant: React.FC<DeckBuildAssistantProps> = ({ deck, co
 
           {progress.full ? (
             <p className="text-sm text-stone-300 p-3 rounded-xl bg-stone-950 border border-stone-800">
-              {t('Talia ma już 100 kart. Zamiany słabszych kart podpowiada sekcja „Lepsze odpowiedniki” niżej.')}
+              {disabled ? t('Talia ma już 100 kart.') : t('Talia ma już 100 kart. Zamiany słabszych kart podpowiada sekcja „Lepsze odpowiedniki” niżej.')}
             </p>
           ) : (
             <>
               {/* Następne karty z EDHREC */}
+              {!disabled && (
               <div className="rounded-xl bg-stone-950 border border-stone-800 p-3 sm:p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2 pb-2 border-b border-stone-800">
                   <div className="min-w-0">
@@ -293,6 +296,11 @@ export const DeckBuildAssistant: React.FC<DeckBuildAssistantProps> = ({ deck, co
                   )
                 )}
               </div>
+              )}
+
+              {disabled && ownPicks.length === 0 && (
+                <p className="text-sm text-stone-400">{t('Nie masz wolnych kart, które uzupełniają brakujące role.')}</p>
+              )}
 
               {/* Wolne karty z kolekcji spoza rekomendacji */}
               {ownPicks.length > 0 && (
@@ -301,7 +309,7 @@ export const DeckBuildAssistant: React.FC<DeckBuildAssistantProps> = ({ deck, co
                     <h3 className="text-sm font-semibold text-stone-100 flex items-center gap-2">
                       <Library className="w-4 h-4 text-amber-400" /> {t('Wolne z Twojej kolekcji')}
                     </h3>
-                    <p className="text-[11px] text-stone-500 mt-0.5">{t('Karty w kolorach dowódcy, które uzupełniają brakujące role, choć nie ma ich wśród najczęściej granych.')}</p>
+                    <p className="text-[11px] text-stone-500 mt-0.5">{disabled ? t('Karty w kolorach dowódcy, które uzupełniają brakujące role.') : t('Karty w kolorach dowódcy, które uzupełniają brakujące role, choć nie ma ich wśród najczęściej granych.')}</p>
                   </div>
                   <ul className="divide-y divide-stone-800">
                     {ownPicks.slice(0, ownLimit).map((p) => (

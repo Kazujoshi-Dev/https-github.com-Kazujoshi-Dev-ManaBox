@@ -57,7 +57,7 @@ export const DeckSuggestions: React.FC<DeckSuggestionsProps> = ({ deck, collecti
   const t = useT();
   const [wishBusy, setWishBusy] = useState<string | null>(null);
   const commanderName = deck.commander?.name || '';
-  const { data, error, loading } = useEdhrecCommander(commanderName);
+  const { data, error, loading, disabled } = useEdhrecCommander(commanderName);
   const [tab, setTab] = useState('Wszystkie');
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [limit, setLimit] = useState(18);
@@ -145,6 +145,22 @@ export const DeckSuggestions: React.FC<DeckSuggestionsProps> = ({ deck, collecti
           <Sparkles className="w-4 h-4 text-amber-400" /> {t('Sugestie kart (EDHREC)')}
         </h3>
         <p className="text-sm text-stone-400 mt-2">{t('Wybierz dowódcę, aby zobaczyć karty najczęściej grane z nim przez innych graczy.')}</p>
+        {onEnableAssistant && (
+          <button type="button" onClick={onEnableAssistant} className="btn btn-secondary mt-3">
+            <Wand2 className="w-4 h-4" /> {t('Włącz asystenta budowy')}
+          </button>
+        )}
+      </section>
+    );
+  }
+
+  if (disabled) {
+    return (
+      <section className="bg-stone-900 border border-stone-800 rounded-xl p-4 sm:p-5">
+        <h3 className="text-sm font-bold text-stone-100 flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-amber-400" /> {t('Sugestie kart (EDHREC)')}
+        </h3>
+        <p className="text-sm text-stone-400 mt-2">{t('Sugestie z EDHREC są tymczasowo wyłączone. Asystent budowy nadal podpowiada wolne karty z Twojej kolekcji.')}</p>
         {onEnableAssistant && (
           <button type="button" onClick={onEnableAssistant} className="btn btn-secondary mt-3">
             <Wand2 className="w-4 h-4" /> {t('Włącz asystenta budowy')}

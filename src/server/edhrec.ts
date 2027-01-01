@@ -9,6 +9,13 @@
 
 // Adres można nadpisać (np. w testach), domyślnie publiczne pliki JSON EDHREC.
 const EDHREC_JSON = process.env.EDHREC_JSON_URL || 'https://json.edhrec.com/pages/commanders';
+/**
+ * Wyłącznik (EDHREC_ENABLED=false w .env): serwer nie wysyła wtedy żadnych zapytań do EDHREC,
+ * a aplikacja pokazuje, że sugestie są wyłączone. Brak zmiennej = włączone.
+ * Ranking „EDH #123” przy kartach pochodzi z danych Scryfall, więc działa dalej.
+ */
+export const isEdhrecEnabled = () => !/^(?:false|0|off|no|nie)$/i.test((process.env.EDHREC_ENABLED || '').trim());
+
 const USER_AGENT = 'ManaScrew/1.0 (https://manascrew.eu)';
 const MIN_INTERVAL_MS = 1000;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;

@@ -15,7 +15,7 @@ import * as mailer from './src/server/mailer';
 import { translateWith } from './src/i18n/translate';
 import { EN, EN_PATTERNS } from './src/i18n/en';
 const translateToEnglish = (message: string) => translateWith(EN, EN_PATTERNS, message);
-import { getCommanderRecommendations } from './src/server/edhrec';
+import { getCommanderRecommendations, isEdhrecEnabled } from './src/server/edhrec';
 import * as cards from './src/server/cards/cardStore';
 import { getTopCards, TopCardsError, warmUpTopCards } from './src/server/cards/topCards';
 import { clampTopLimit } from './src/utils/setSelection';
@@ -2416,6 +2416,7 @@ app.get('/api/edhrec/commander', authMiddleware, edhrecLimiter, async (req, res)
   try {
     const name = typeof req.query.name === 'string' ? req.query.name.trim().slice(0, 150) : '';
     if (!name) return res.status(400).json({ error: 'Podaj nazwę dowódcy.' });
+    if (!isEdhrecEnabled()) return res.json({ disabled: true });
     let data;
     try {
       data = await getCommanderRecommendations(name);
@@ -3836,6 +3837,7 @@ async function startServer() {
   const purgeTokens = () => db.purgeOldEmailTokens().catch((err) => console.warn('[Mail] Czyszczenie tokenów nieudane:', err?.message || err));
   purgeTokens();
   setInterval(purgeTokens, 24 * 60 * 60 * 1000).unref();
+  if (!isEdhrecEnabled()) console.log('[EDHREC] Wyłączony (EDHREC_ENABLED): bez zapytań i sugestii.');
   mailer.verifyMailer().catch(() => {});
   if (process.env.NODE_ENV !== 'production') {
     // Vite ładowany tylko w trybie deweloperskim — w produkcji nie jest potrzebny.
