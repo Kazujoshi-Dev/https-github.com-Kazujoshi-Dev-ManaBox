@@ -8,6 +8,7 @@ import {
   analyzeMana, buildLibrary, categoryOdds, COLOR_NAMES, hyperAtLeast, isLand, shuffle, TARGET_PROBABILITY,
   type Color, type LibraryCard
 } from './deckAnalysis';
+import type { LandRecommendation } from './landCount';
 import { useT, fixed, useLang } from '../../i18n';
 
 interface DeckAnalysisProps {
@@ -55,6 +56,44 @@ const Panel: React.FC<{ title: string; subtitle: string; icon: React.ElementType
     {children}
   </section>
 );
+
+/** Rozwijane wyjaśnienie, z czego wynika zalecana liczba Lands. */
+const LandDetails: React.FC<{ details: LandRecommendation; avgManaValue: number }> = ({ details, avgManaValue }) => {
+  const t = useT();
+  const names = (cards: ScryfallCard[]) => [...new Set(cards.map((c) => c.name.split(' // ')[0]))].join(', ');
+  const rows = [
+    { label: t('Średni koszt {avg}', { avg: fixed(avgManaValue, 2) }), value: fixed(details.base, 1) },
+    { label: t('Rampa i dobieranie'), value: `−${fixed(details.helperCut, 1)}` },
+    ...(details.mdfcCut > 0 ? [{ label: t('Karty dwustronne z Land'), value: `−${fixed(details.mdfcCut, 1)}` }] : []),
+    { label: t('Zalecane Lands'), value: String(details.lands) }
+  ];
+  return (
+    <details className="mb-5 rounded-xl bg-stone-950/60 ring-1 ring-stone-800 px-4 py-3 text-sm">
+      <summary className="cursor-pointer font-medium text-stone-200">{t('Skąd ta liczba Lands?')}</summary>
+      <dl className="mt-3 max-w-sm space-y-1">
+        {rows.map((r, i) => (
+          <div key={r.label} className={`flex justify-between gap-4 ${i === rows.length - 1 ? 'border-t border-stone-800 pt-1 font-semibold text-stone-100' : 'text-stone-400'}`}>
+            <dt>{r.label}</dt>
+            <dd className="tabular-nums">{r.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {details.cheap.length > 0 && (
+        <p className="mt-3 text-stone-400">
+          {t('Koszt do 2 ({n}):', { n: details.cheap.length })} <span className="text-stone-300">{names(details.cheap)}</span>
+        </p>
+      )}
+      {details.mid.length > 0 && (
+        <p className="mt-1.5 text-stone-400">
+          {t('Koszt 3, liczone za pół ({n}):', { n: details.mid.length })} <span className="text-stone-300">{names(details.mid)}</span>
+        </p>
+      )}
+      <p className="mt-3 text-xs text-stone-500 max-w-[90ch]">
+        {t('Wzór Franka Karstena: każde 3 lub 4 tanie karty rampy albo dobierania zastępują jeden Land. Droższych nie liczymy, bo nie pomagają zagrać pierwszych Lands na czas. To punkt wyjścia, a nie sztywna reguła.')}
+      </p>
+    </details>
+  );
+};
 
 /** Statystyki talii: losowa ręka, szanse na typy kart w ręce i wymagania kolorystyczne many. */
 export const DeckAnalysis: React.FC<DeckAnalysisProps> = ({ deck, onViewCardDetails }) => {
@@ -220,6 +259,7 @@ export const DeckAnalysis: React.FC<DeckAnalysisProps> = ({ deck, onViewCardDeta
         }
         icon={Droplets}
       >
+        {mana.landDetails && mana.landDetails.helperCut + mana.landDetails.mdfcCut > 0 && <LandDetails details={mana.landDetails} avgManaValue={mana.avgManaValue} />}
         {mana.colors.length === 0 ? (
           <p className="text-sm text-stone-400">{t('Talia jest bezbarwna, więc nie ma wymagań kolorystycznych.')}</p>
         ) : (

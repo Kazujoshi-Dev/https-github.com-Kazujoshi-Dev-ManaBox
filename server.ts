@@ -25,6 +25,7 @@ import * as lorcana from './src/server/lorcana/lorcastStore';
 import * as lorcanaHashes from './src/server/lorcana/lorcanaHashes';
 import * as pokemon from './src/server/pokemon/tcgdexStore';
 import { getPool } from './src/server/db/storage';
+import { publicDeck, publicSaleItem } from './src/server/publicViews';
 import { runDataFixes } from './src/server/db/dataFixes';
 import {
   IMAGE_ACCEPT_DISTANCE,
@@ -3102,7 +3103,7 @@ app.get(['/api/public/sale/:userRef', '/api/public/sale/:userRef/:folderSlug'], 
       folder: folder ? { name: folder.name, slug: folder.slug } : null,
       // nazwy folderów do filtrowania oferty zbiorczej (karty z usuniętych folderów są w domyślnej grupie)
       folders: folder ? [] : folders.map((f) => ({ id: f.id, name: f.name, slug: f.slug })),
-      cards: forSaleItems,
+      cards: forSaleItems.map(publicSaleItem),
       settings: settings || {
         currency: 'PLN',
         pricingSource: 'CARDMARKET',
@@ -3198,7 +3199,7 @@ app.get('/api/public/deck/:id', async (req, res) => {
     }
     const settings = await db.getSettings(owner.id);
     res.json({
-      deck: found.deck,
+      deck: publicDeck(found.deck),
       owner: { username: owner.username },
       settings: settings || { currency: 'PLN', pricingSource: 'CARDMARKET', eurToPlnRate: 4.31, usdToPlnRate: 3.96, autoNbpRate: true }
     });

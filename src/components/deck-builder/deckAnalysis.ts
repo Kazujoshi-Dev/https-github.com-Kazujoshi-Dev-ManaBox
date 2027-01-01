@@ -4,7 +4,11 @@
  */
 import type { DeckItem, ScryfallCard } from '../../types';
 import { getCardCategory } from './constants';
+import { isLand } from './cardRoles';
+import { COMMANDER_LIBRARY_SIZE, recommendLands, type LandRecommendation } from './landCount';
 import { t, plural, fixed, byLang } from '../../i18n';
+
+export { isLand };
 
 export const COLORS = ['W', 'U', 'B', 'R', 'G'] as const;
 export type Color = (typeof COLORS)[number];
@@ -76,11 +80,6 @@ export function colorProbGivenLands(N: number, L: number, S: number, n: number, 
 export interface LibraryCard {
   card: ScryfallCard;
   key: string; // unikalny klucz kopii
-}
-
-export function isLand(card: ScryfallCard): boolean {
-  const front = card.card_faces?.[0]?.type_line || card.type_line || '';
-  return /\bland\b/i.test(front);
 }
 
 /** Biblioteka: karty talii bez dowódcy i sideboardu, z uwzględnieniem liczby kopii. */
@@ -250,6 +249,8 @@ export interface ManaReport {
   lands: number;
   avgManaValue: number;
   recommendedLands: number | null;
+  /** Z czego wynika zalecana liczba Lands (null, gdy nie ma wzoru dla tej wielkości talii). */
+  landDetails: LandRecommendation | null;
   colors: ColorReport[];
   suggestions: ManaSuggestion[];
 }
@@ -259,14 +260,6 @@ function deckColorIdentity(deck: DeckItem): Color[] {
   if (deck.commander?.color_identity?.length) deck.commander.color_identity.forEach((c) => set.add(c));
   else deck.cards.forEach((e) => (!e.isSideboard ? e.card.color_identity?.forEach((c) => set.add(c)) : null));
   return COLORS.filter((c) => set.has(c));
-}
-
-/** Rekomendowana liczba lądów (wzory Franka Karstena, bez poprawki na rampę). */
-function recommendLands(size: number, avgMv: number): number | null {
-  if (size >= 90) return Math.round(31.42 + 3.13 * avgMv);
-  if (size >= 55 && size <= 70) return Math.round(19.59 + 1.9 * avgMv);
-  if (size >= 38 && size <= 45) return 17;
-  return null;
 }
 
 export function analyzeMana(deck: DeckItem, library: LibraryCard[]): ManaReport {
@@ -357,19 +350,23 @@ export function analyzeMana(deck: DeckItem, library: LibraryCard[]): ManaReport 
 
   // Sugestie
   const suggestions: ManaSuggestion[] = [];
-  const recommendedLands = recommendLands(N + (deck.commander ? 1 : 0), avgMv);
+  // Talia prawie kompletna (90+ kart) dostaje zalecenie jak pełna talia Commander, tak samo jak w asystencie
+  const isCommanderSize = N + (deck.commander ? 1 : 0) >= 90;
+  const landDetails = recommendLands(library.map((l) => l.card), isCommanderSize ? Math.max(N, COMMANDER_LIBRARY_SIZE) : N);
+  const recommendedLands = landDetails?.lands ?? null;
+  const helpers = landDetails ? landDetails.cheap.length + landDetails.mid.length : 0;
   if (recommendedLands !== null && L < recommendedLands - 1) {
     suggestions.push({
       kind: 'lands',
       title: t('Dodaj {n} Lands', { n: recommendedLands - L }),
-      text: t('Masz {have}. Przy średnim koszcie {avg} zalecane jest ok. {n} (mniej, jeśli grasz dużo taniej rampy lub dobierania).', { have: L, avg: fixed(avgMv, 2), n: recommendedLands }),
+      text: t('Masz {have}. Zalecane jest ok. {n}, bo średni koszt to {avg}, a tanich kart rampy i dobierania jest {helpers}.', { have: L, avg: fixed(avgMv, 2), n: recommendedLands, helpers }),
       delta: recommendedLands - L
     });
   } else if (recommendedLands !== null && L > recommendedLands + 2) {
     suggestions.push({
       kind: 'lands',
       title: t('Możesz usunąć {n} Lands', { n: L - recommendedLands }),
-      text: t('Masz {have}. Przy tym średnim koszcie wystarczy ok. {n}, więc zwolnione miejsca możesz dać innym kartom.', { have: L, n: recommendedLands }),
+      text: t('Masz {have}. Wystarczy ok. {n}, bo średni koszt to {avg}, a tanich kart rampy i dobierania jest {helpers}. Zwolnione miejsca możesz dać innym kartom.', { have: L, avg: fixed(avgMv, 2), n: recommendedLands, helpers }),
       delta: recommendedLands - L
     });
   }
@@ -408,5 +405,5 @@ export function analyzeMana(deck: DeckItem, library: LibraryCard[]): ManaReport 
   if (!suggestions.length && L > 0)
     suggestions.push({ kind: 'ok', title: t('Baza many wygląda dobrze'), text: t('Liczba źródeł każdego koloru wystarcza do zagrywania kart na czas.') });
 
-  return { deckSize: N, lands: L, avgManaValue: avgMv, recommendedLands, colors, suggestions };
+  return { deckSize: N, lands: L, avgManaValue: avgMv, recommendedLands, landDetails, colors, suggestions };
 }
