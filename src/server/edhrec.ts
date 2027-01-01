@@ -1,5 +1,6 @@
 /**
- * Rekomendacje kart dla dowódcy z EDHREC (https://edhrec.com).
+ * Dane z EDHREC (https://edhrec.com): rekomendacje kart dla dowódcy i wspólna kolejka zapytań
+ * (korzysta z niej też cardLinks.ts).
  *
  * EDHREC nie ma oficjalnego API — korzystamy z publicznych plików JSON, z których
  * korzysta ich strona (json.edhrec.com). Żeby ich nie obciążać: najwyżej 1 zapytanie
@@ -8,7 +9,7 @@
  */
 
 // Adres można nadpisać (np. w testach), domyślnie publiczne pliki JSON EDHREC.
-const EDHREC_JSON = process.env.EDHREC_JSON_URL || 'https://json.edhrec.com/pages/commanders';
+const EDHREC_PAGES = process.env.EDHREC_PAGES_URL || 'https://json.edhrec.com/pages';
 const USER_AGENT = 'ManaScrew/1.0 (https://manascrew.eu)';
 const MIN_INTERVAL_MS = 1000;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -47,18 +48,56 @@ export function edhrecSlug(name: string): string {
 }
 
 const cache = new Map<string, { at: number; data: EdhrecCommander | null }>();
-let queue: Promise<unknown> = Promise.resolve();
 let lastCallAt = 0;
+let pumping = false;
+// Ktoś czeka na stronę dowódcy teraz, a analiza synergii pobiera dziesiątki kart w tle, więc ustępuje
+const waiting: Record<EdhrecPriority, Array<() => Promise<void>>> = { now: [], background: [] };
+export type EdhrecPriority = 'now' | 'background';
 
-function throttled<T>(fn: () => Promise<T>): Promise<T> {
-  const run = queue.then(async () => {
-    const wait = lastCallAt + MIN_INTERVAL_MS - Date.now();
-    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    lastCallAt = Date.now();
-    return fn();
+async function pump(): Promise<void> {
+  if (pumping) return;
+  pumping = true;
+  try {
+    for (;;) {
+      if (!waiting.now.length && !waiting.background.length) return;
+      const wait = lastCallAt + MIN_INTERVAL_MS - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      // Wybór dopiero po odczekaniu: pilne zapytanie mogło dojść w międzyczasie
+      const job = (waiting.now.shift() || waiting.background.shift())!;
+      lastCallAt = Date.now();
+      await job();
+    }
+  } finally {
+    pumping = false;
+  }
+}
+
+function throttled<T>(fn: () => Promise<T>, priority: EdhrecPriority): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    waiting[priority].push(() => fn().then(resolve, reject));
+    void pump();
   });
-  queue = run.catch(() => undefined);
-  return run;
+}
+
+/** Plik JSON strony EDHREC (np. „commanders/atraxa-praetors-voice”); null, gdy takiej strony nie ma. */
+export async function fetchEdhrecPage(page: string, priority: EdhrecPriority = 'now'): Promise<any | null> {
+  const json = await requestPage(page, priority);
+  // Zamiast przekierowania HTTP plik podaje właściwy adres, np. „/cards/fire-ice” dla „fire”
+  const target = typeof json?.redirect === 'string' ? json.redirect.match(/^\/((?:cards|commanders)\/[a-z0-9-]+)$/)?.[1] : null;
+  return target && target !== page ? requestPage(target, priority) : json;
+}
+
+function requestPage(page: string, priority: EdhrecPriority): Promise<any | null> {
+  return throttled(async () => {
+    const res = await fetch(`${EDHREC_PAGES}/${page}.json`, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15_000)
+    });
+    if (res.status === 404 || res.status === 403) return null;
+    if (!res.ok) throw new Error(`EDHREC HTTP ${res.status}`);
+    return res.json();
+  }, priority);
 }
 
 // Listy, które nie mówią o typie karty — przy duplikatach wolimy listy typów
@@ -107,15 +146,8 @@ export async function getCommanderRecommendations(commanderName: string): Promis
   const hit = cache.get(slug);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
 
-  const data = await throttled(async () => {
-    const res = await fetch(`${EDHREC_JSON}/${slug}.json`, {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
-      redirect: 'follow'
-    });
-    if (res.status === 404 || res.status === 403) return null;
-    if (!res.ok) throw new Error(`EDHREC HTTP ${res.status}`);
-    return parse(await res.json(), slug);
-  });
+  const json = await fetchEdhrecPage(`commanders/${slug}`);
+  const data = json && parse(json, slug);
 
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
   cache.set(slug, { at: Date.now(), data });

@@ -323,6 +323,14 @@ export async function initDb(maxAttempts = CONNECT_ATTEMPTS): Promise<void> {
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
           );
 
+          -- Powiązania kart z EDHREC do analizy synergii talii (links = NULL: EDHREC nie zna karty)
+          CREATE TABLE IF NOT EXISTS edhrec_card_links (
+            card_key VARCHAR(200) PRIMARY KEY,
+            links JSONB,
+            num_decks INT NOT NULL DEFAULT 0,
+            fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+
           -- Wersja zwykła i foil to osobne pozycje kolekcji: pozycje z oboma naraz dzielimy na dwie
           -- (sztuki foil trafiają do nowej pozycji z tymi samymi danymi). Po podziale nic się nie dzieje.
           WITH mixed AS (

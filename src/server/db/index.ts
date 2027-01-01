@@ -20,3 +20,4 @@ export * from './repositories/bugReportRepository';
 export * from './repositories/emailTokenRepository';
 export * from './repositories/activityRepository';
 export * from './repositories/saleFolderRepository';
+export * from './repositories/cardLinkRepository';

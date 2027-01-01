@@ -2,6 +2,7 @@ import { CommunityDeckSummary, AdminUser, AdminStats, AdminAuditEntry, AdminActi
 import { noteResponseVersion } from '../utils/appVersion';
 import { getActiveGame } from '../utils/activeGame';
 import { GAME_HEADER } from '../games';
+import type { CardSynergy } from '../utils/deckSynergy';
 import { t, tServer, tk } from '../i18n';
 
 const TOKEN_KEY = 'mtg_auth_token';
@@ -465,7 +466,30 @@ export interface EdhrecCommanderData {
   numDecks: number;
   cards: EdhrecRecommendation[];
 }
+/** Odpowiedź analizy synergii: postęp pobierania danych albo gotowy wynik. */
+interface DeckSynergyProgress {
+  done: false;
+  total: number;
+  ready: number;
+  /** Szacowany czas do końca w sekundach. */
+  eta: number;
+}
+export interface DeckSynergyResult {
+  done: true;
+  cards: CardSynergy[];
+  /** Karty spoza talii i liczba ich mocnych powiązań z talią. */
+  candidates: Array<{ name: string; strong: number }>;
+}
 export const edhrecApi = {
+  deckSynergy: async (cards: string[], candidates: string[]): Promise<DeckSynergyProgress | DeckSynergyResult> =>
+    jsonOrThrow(
+      await fetchWithAuth('/api/edhrec/deck-synergy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cards, candidates })
+      }),
+      tk('Nie udało się sprawdzić synergii.')
+    ),
   commander: async (name: string): Promise<EdhrecCommanderData> =>
     jsonOrThrow(await fetchWithAuth(`/api/edhrec/commander?name=${encodeURIComponent(name)}`), tk('Nie udało się pobrać rekomendacji EDHREC.'))
 };

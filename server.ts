@@ -16,6 +16,8 @@ import { translateWith } from './src/i18n/translate';
 import { EN, EN_PATTERNS } from './src/i18n/en';
 const translateToEnglish = (message: string) => translateWith(EN, EN_PATTERNS, message);
 import { getCommanderRecommendations } from './src/server/edhrec';
+import { EdhrecLinksError, ensureCardLinks } from './src/server/cardLinks';
+import { analyzeDeckLinks, candidateLinks } from './src/utils/deckSynergy';
 import * as cards from './src/server/cards/cardStore';
 import { getTopCards, TopCardsError, warmUpTopCards } from './src/server/cards/topCards';
 import { clampTopLimit } from './src/utils/setSelection';
@@ -2440,6 +2442,44 @@ app.get('/api/edhrec/commander', authMiddleware, edhrecLimiter, async (req, res)
   }
 });
 
+// --- SYNERGIA KART W TALII (powiązania między kartami z EDHREC) ---
+
+const deckSynergyLimiter = rateLimit({
+  // Aplikacja pyta co kilka sekund o postęp, a pierwsza analiza talii trwa ok. minuty
+  name: 'deck-synergy', windowMs: 10 * 60_000, max: 200, key: userKey,
+  message: 'Zbyt wiele analiz synergii. Spróbuj za kilka minut.'
+});
+
+/**
+ * Odpowiada postępem (ready/total), dopóki brakuje danych kart, a potem wynikiem.
+ * `cards`: nazwy kart talii bez Lands, `candidates`: karty spoza talii do porównania (zamienniki).
+ */
+app.post('/api/edhrec/deck-synergy', authMiddleware, deckSynergyLimiter, async (req, res) => {
+  try {
+    const names = (v: unknown, max: number): string[] =>
+      Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter((x) => x && x.length <= 150))].slice(0, max) : [];
+    const deckCards = names(req.body?.cards, 100);
+    if (deckCards.length < 2) return res.status(400).json({ error: 'Za mało kart do analizy synergii.' });
+    let progress;
+    try {
+      progress = await ensureCardLinks(deckCards);
+    } catch (err) {
+      if (!(err instanceof EdhrecLinksError)) throw err;
+      return res.status(503).json({ error: err.message });
+    }
+    if (progress.ready < progress.total) return res.json({ done: false, ...progress });
+    const data = await db.getCardLinks(deckCards);
+    res.json({
+      done: true,
+      ...progress,
+      cards: analyzeDeckLinks(deckCards, data),
+      candidates: candidateLinks(deckCards, names(req.body?.candidates, 250), data)
+    });
+  } catch (err) {
+    sendServerError(res, err, '/api/edhrec/deck-synergy');
+  }
+});
+
 // --- PANEL ADMINISTRATORA ---
 
 // Lista kont zablokowanych / z ukrytą ofertą — do filtrowania widoków publicznych (pamięć 30 s)
@@ -3836,6 +3876,7 @@ async function startServer() {
   const purgeTokens = () => db.purgeOldEmailTokens().catch((err) => console.warn('[Mail] Czyszczenie tokenów nieudane:', err?.message || err));
   purgeTokens();
   setInterval(purgeTokens, 24 * 60 * 60 * 1000).unref();
+  db.purgeOldCardLinks().catch((err) => console.warn('[Synergia] Czyszczenie nieudane:', err?.message || err));
   mailer.verifyMailer().catch(() => {});
   if (process.env.NODE_ENV !== 'production') {
     // Vite ładowany tylko w trybie deweloperskim — w produkcji nie jest potrzebny.

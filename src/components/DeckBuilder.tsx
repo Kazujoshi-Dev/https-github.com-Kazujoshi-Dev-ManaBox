@@ -23,6 +23,7 @@ import { checkDeckLegality } from './deck-builder/legality';
 import { DeckBracketPanel, useDeckBracket } from './deck-builder/DeckBracket';
 import { DECK_SORT_OPTIONS, loadDeckSort, saveDeckSort, type DeckCardSort } from './deck-builder/cardSort';
 import { DeckSuggestions } from './deck-builder/DeckSuggestions';
+import { DeckSynergy } from './deck-builder/DeckSynergy';
 import { DeckQuickAdd } from './deck-builder/DeckQuickAdd';
 import { DeckBuildAssistant } from './deck-builder/DeckBuildAssistant';
 import { DeckShareModal } from './deck-builder/DeckShareModal';
@@ -632,6 +633,18 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
 
       {/* 3b'. Tokeny tworzone przez karty talii */}
       <DeckTokens deck={deck} onViewCardDetails={onViewCardDetails} />
+
+      {/* 3b''. Synergia kart między sobą i karty do rozważenia */}
+      {deckFormat.id === 'commander' && (
+        <DeckSynergy
+          key={deck.id}
+          deck={deck}
+          collection={collection}
+          decks={decks}
+          onViewCardDetails={onViewCardDetails}
+          onReplaceCard={handleReplaceWithRecommended}
+        />
+      )}
 
       {/* 3c. Sugestie z EDHREC (format Commander) */}
       {deckFormat.id === 'commander' && (
